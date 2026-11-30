@@ -16,10 +16,15 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cmath>
 
 namespace {
 QString formatVnd(int vnd) {
  return QLocale(QStringLiteral("vi_VN")).toString(vnd) + QStringLiteral(" đ");
+}
+int discountedVnd15(int orig) {
+ if (orig <= 0) return 0;
+ return std::max(1000, int(std::lround((orig * 85.0) / 100.0 / 1000.0)) * 1000);
 }
 } // namespace
 
@@ -75,7 +80,7 @@ LicenseDialog::LicenseDialog(ga::LicenseManager *manager,
   auto *gt = new QLabel(trText("🔒 Tính năng Pro: ", "🔒 Pro Feature: ") + blockedFeature, gate);
   gt->setStyleSheet(QString("font-weight:700;color:%1;font-size:13px;").arg(ink));
   auto *gs = new QLabel(trText(
-   "Bản Free cho phép xem 2D/3D, nạp OSM và đè quy hoạch không giới hạn. Nhập mã bản quyền trọn đời (1 Seat = 1 Máy) để mở khóa toàn bộ xuất file CAD / SketchUp / 4K / PDF / Import .SKP.",
+   "Bản Free cho phép xem 2D/3D, nạp OSM và phủ lớp quy hoạch không giới hạn. Nhập mã bản quyền trọn đời (1 Seat = 1 Máy) để mở khóa toàn bộ xuất file CAD / SketchUp / 4K / PDF / Import .SKP.",
    "Free edition includes unlimited 2D/3D viewing, live OSM loading & planning overlay. Activate a Lifetime 2.x Seat key (1 Seat = 1 Machine) to unlock all CAD/SketchUp/4K/PDF exports & .SKP import."), gate);
   gs->setWordWrap(true);
   gs->setObjectName("muted");
@@ -166,6 +171,33 @@ LicenseDialog::LicenseDialog(ga::LicenseManager *manager,
  bpl->addWidget(noteLbl);
  root->addWidget(buyPanel_);
 
+ // Referral Card: Claim 5 Free Pro Exports & 15% Checkout Discount (1x per machine)
+ refCard_ = new QFrame(this);
+ refCard_->setObjectName("lic-card");
+ auto *rfl = new QVBoxLayout(refCard_);
+ rfl->setContentsMargins(14, 12, 14, 12);
+ rfl->setSpacing(6);
+ auto *rHead = new QLabel(trText("MÃ GIỚI THIỆU · NHẬN 5 LƯỢT XUẤT PRO & GIẢM 15%", "REFERRAL CODE · 5 FREE PRO EXPORTS & 15% OFF"), refCard_);
+ rHead->setObjectName("muted");
+ rHead->setStyleSheet("font-weight:700;letter-spacing:0.5px;");
+ rfl->addWidget(rHead);
+ refStatusLbl_ = new QLabel(refCard_);
+ refStatusLbl_->setWordWrap(true);
+ refStatusLbl_->setObjectName("muted");
+ rfl->addWidget(refStatusLbl_);
+ refInputRow_ = new QWidget(refCard_);
+ auto *riLay = new QHBoxLayout(refInputRow_);
+ riLay->setContentsMargins(0, 2, 0, 0);
+ riLay->setSpacing(8);
+ refEdit_ = new QLineEdit(refInputRow_);
+ refEdit_->setPlaceholderText(QStringLiteral("GA-888888"));
+ claimRefBtn_ = new QPushButton(trText("Nhận 5 lượt", "Claim 5 Exports"), refInputRow_);
+ claimRefBtn_->setObjectName("sec-btn");
+ riLay->addWidget(refEdit_, 1);
+ riLay->addWidget(claimRefBtn_);
+ rfl->addWidget(refInputRow_);
+ root->addWidget(refCard_);
+
  // Activation Input Row
  auto *actCard = new QFrame(this);
  actCard->setObjectName("lic-card");
@@ -220,6 +252,10 @@ LicenseDialog::LicenseDialog(ga::LicenseManager *manager,
   if (manager_) manager_->activate(keyEdit_->text());
  });
  connect(keyEdit_, &QLineEdit::returnPressed, activateBtn_, &QPushButton::click);
+ connect(claimRefBtn_, &QPushButton::clicked, this, [this] {
+  if (manager_) manager_->claimReferralCode(refEdit_->text());
+ });
+ connect(refEdit_, &QLineEdit::returnPressed, claimRefBtn_, &QPushButton::click);
  connect(refreshBtn_, &QPushButton::clicked, this, [this] {
   if (manager_) manager_->refresh();
  });
@@ -241,6 +277,7 @@ LicenseDialog::LicenseDialog(ga::LicenseManager *manager,
   connect(manager_, &ga::LicenseManager::offerUpdated, this, &LicenseDialog::syncUi);
   connect(manager_, &ga::LicenseManager::busyChanged, this, [this](bool b) {
    activateBtn_->setEnabled(!b);
+   if (claimRefBtn_) claimRefBtn_->setEnabled(!b);
    refreshBtn_->setEnabled(!b);
    deactivateBtn_->setEnabled(!b);
    activateBtn_->setText(b ? trText("Đang kiểm tra…", "Checking…") : trText("Kích hoạt", "Activate"));
@@ -307,6 +344,22 @@ void LicenseDialog::syncUi() {
 
  activePanel_->setVisible(inf.state != ga::LicenseState::Free);
  buyPanel_->setVisible(!inf.isPro());
+ if (refCard_) {
+  refCard_->setVisible(!inf.isPro());
+  if (refInputRow_) refInputRow_->setVisible(!off.referralClaimed);
+  if (refStatusLbl_) {
+   if (off.referralClaimed) {
+    refStatusLbl_->setStyleSheet("color:#16a34a;font-size:12.5px;font-weight:600;");
+    refStatusLbl_->setText(trText("✓ Đã áp mã %1 · Còn %2/%3 lượt xuất Pro miễn phí · Giảm 15% tự động khi bấm mua ở trên.",
+                                  "✓ Referral %1 active · %2/%3 free Pro exports left · 15% discount auto-applied above.")
+     .arg(off.referralCode).arg(off.exportCreditsRemaining).arg(off.exportCreditsGranted));
+   } else {
+    refStatusLbl_->setStyleSheet("");
+    refStatusLbl_->setText(trText("Nhập mã giới thiệu (ví dụ GA-888888) để mở ngay 5 lượt xuất file Pro miễn phí & giảm 15% khi mua Key. Mỗi máy nhận 1 lần.",
+                                  "Enter a referral code (e.g. GA-888888) for 5 free Pro exports & 15% off Lifetime keys. One-time per machine."));
+   }
+  }
+ }
 
  // Update Early-Bird real slot bar & package buttons
  if (off.seatQuota > 0) {
@@ -324,12 +377,15 @@ void LicenseDialog::syncUi() {
   batchBar_->setValue(100);
  }
 
+ const bool hasRefDisc = !off.referralCode.trimmed().isEmpty();
+ const auto dispPrice = [hasRefDisc](int v) { return hasRefDisc ? discountedVnd15(v) : v; };
+ const QString discSuffix = hasRefDisc ? QStringLiteral(" (-15%)") : QString();
  for (auto *btn : buyPanel_->findChildren<QPushButton *>()) {
   const int s = btn->property("pkgSeats").toInt();
-  if (s == 1) btn->setText(trText("1 Seat · ", "1 Seat · ") + formatVnd(off.price1SeatVnd));
-  else if (s == 3) btn->setText(trText("3 Seats · ", "3 Seats · ") + formatVnd(off.price3SeatsVnd));
-  else if (s == 5) btn->setText(trText("5 Seats · ", "5 Seats · ") + formatVnd(off.price5SeatsVnd));
-  else if (s == 10) btn->setText(trText("10 Seats · ", "10 Seats · ") + formatVnd(off.price10SeatsVnd));
+  if (s == 1) btn->setText(trText("1 Seat · ", "1 Seat · ") + formatVnd(dispPrice(off.price1SeatVnd)) + discSuffix);
+  else if (s == 3) btn->setText(trText("3 Seats · ", "3 Seats · ") + formatVnd(dispPrice(off.price3SeatsVnd)) + discSuffix);
+  else if (s == 5) btn->setText(trText("5 Seats · ", "5 Seats · ") + formatVnd(dispPrice(off.price5SeatsVnd)) + discSuffix);
+  else if (s == 10) btn->setText(trText("10 Seats · ", "10 Seats · ") + formatVnd(dispPrice(off.price10SeatsVnd)) + discSuffix);
  }
  updateCountdown();
 }
@@ -373,8 +429,8 @@ OpenSourceLicensesDialog::OpenSourceLicensesDialog(bool english, bool darkTheme,
  lay->setSpacing(10);
 
  auto *head = new QLabel(QString::fromUtf8(english
-  ? "GroundAtlas Desktop 2.3.3 — Third-Party Software & Map Data Notices"
-  : "GroundAtlas Desktop 2.3.3 — Thông báo Bản quyền Thư viện & Dữ liệu Bản đồ"), this);
+  ? "GroundAtlas Desktop 2.4.0 — Third-Party Software & Map Data Notices"
+  : "GroundAtlas Desktop 2.4.0 — Thông báo Bản quyền Thư viện & Dữ liệu Bản đồ"), this);
  head->setStyleSheet("font-size:14px;font-weight:700;");
  lay->addWidget(head);
 

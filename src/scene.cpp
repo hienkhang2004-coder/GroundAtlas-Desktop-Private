@@ -236,7 +236,8 @@ Mesh buildMesh(const Project &project,const QVector<Layer> &layers,const Palette
  }
  auto terrainZ=[&](const QPointF &pt)->double{
   if(!useDem)return 0.0;
-  const double v=dem->sample(pt.x(),pt.y());
+  const QPointF ll=geographicPoint(pt,project.site);
+  const double v=dem->sample(ll.x(),ll.y(),demBase);
   return std::isfinite(v)?std::max(0.0,(v-demBase)*1.35):0.0;
  };
  if(useDem){
@@ -270,8 +271,8 @@ Mesh buildMesh(const Project &project,const QVector<Layer> &layers,const Palette
   const double tz=terrainZ(fCen);
   const auto render=[&](const QVector<Paint> &stack){const auto &top=stack.last();const auto &layer=top.layer;auto color=compositePaints(stack);if(index==selected)color=QColor("#d59a59");const auto kind=top.kind;
    const double baseZ=tz+elevations.value(top.order)+.012*top.order,h=matchesLayer(f,"buildings")&&kind==Geometry::Polygon&&camera.mode!="2d"&&f.knownHeight()?f.height:0;
-   const float polyMat=matchesLayer(f,"water")?1.0f:0.0f;
-   if(kind==Geometry::Polygon){polygon(mesh.triangles,f,baseZ+h,color,polyMat);if(matchesLayer(f,"buildings")){if(h>0)walls(mesh.triangles,f,useDem?std::max(-0.2,baseZ-2.0):baseZ,baseZ+h,color.darker(108));}
+   const float polyMat=matchesLayer(f,"water")?1.0f:(matchesLayer(f,"buildings")&&h>0?4.0f:0.0f);
+   if(kind==Geometry::Polygon){polygon(mesh.triangles,f,baseZ+h,color,polyMat);if(matchesLayer(f,"buildings")){if(h>0)walls(mesh.triangles,f,useDem?std::max(-0.2,baseZ-2.0):baseZ,baseZ+h,color.darker(108),4.0f);}
     const Layer *outline=nullptr;for(const auto &paint:stack)if(paint.layer.presentation.contains("stroke"))outline=&paint.layer;
     if(outline){const auto &o=outline->presentation;const auto stroke=o["stroke"].toString();const auto width=o["strokeWidth"].toDouble(1)*project.site.radius/166.;if(stroke!="none"&&!stroke.isEmpty()&&width>0){auto ink=QColor(stroke);ink.setAlphaF(outline->opacity);for(auto ring:f.rings){if(ring.first()!=ring.last())ring.append(ring.first());ribbon(mesh.triangles,ring,width,baseZ+h+.025,ink);}}}
    }else if(kind==Geometry::Line){for(const auto &paint:stack){auto ink=paint.color;ink.setAlphaF(paint.opacity);ribbon(mesh.triangles,f.rings[0],lineWidthMetres(f,paint.layer,project.site.radius),baseZ+.012*paint.order+.12,ink,paint.layer.presentation.contains("lineWidth"));}}

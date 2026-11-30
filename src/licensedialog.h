@@ -29,6 +29,11 @@ private:
  QLabel *feedbackLbl_ = nullptr;
  QLineEdit *keyEdit_ = nullptr;
  QPushButton *activateBtn_ = nullptr;
+ QWidget *refCard_ = nullptr;
+ QWidget *refInputRow_ = nullptr;
+ QLineEdit *refEdit_ = nullptr;
+ QPushButton *claimRefBtn_ = nullptr;
+ QLabel *refStatusLbl_ = nullptr;
  QPushButton *refreshBtn_ = nullptr;
  QPushButton *deactivateBtn_ = nullptr;
  QWidget *buyPanel_ = nullptr;

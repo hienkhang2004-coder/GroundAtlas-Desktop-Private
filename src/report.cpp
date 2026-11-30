@@ -7,9 +7,9 @@
 #include <QPageSize>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPainterPathStroker>
 #include <QPdfWriter>
 #include <QSaveFile>
-#include <QSvgGenerator>
 #include <QTextStream>
 #include <algorithm>
 #include <cmath>
@@ -26,6 +26,113 @@ void writeDxfPolyMm(QTextStream &s, const QPolygonF &ring, const QString &layer,
   s << "10\n" << QString::number(ox + ring[i].x() * scaleToMm, 'f', 3)
     << "\n20\n" << QString::number(oy + ring[i].y() * scaleToMm, 'f', 3) << "\n";
  }
+}
+
+void writeDxfTextMm(QTextStream &s, double x, double y, double h, const QString &text, const QString &layer) {
+ s << "0\nTEXT\n8\n" << layer
+   << "\n10\n" << QString::number(x, 'f', 3)
+   << "\n20\n" << QString::number(y, 'f', 3)
+   << "\n40\n" << QString::number(h, 'f', 2)
+   << "\n1\n" << text << "\n";
+}
+
+double laserRoadWidthM(const Feature &f) {
+ QString hw = f.tags.value(QStringLiteral("highway")).toString().toLower();
+ if (hw.isEmpty()) hw = f.properties.value(QStringLiteral("highway")).toString().toLower();
+ if (hw == "motorway" || hw == "trunk") return 14.0;
+ if (hw == "primary") return 11.5;
+ if (hw == "secondary") return 9.5;
+ if (hw == "tertiary") return 7.5;
+ if (hw == "residential" || hw == "unclassified" || hw == "living_street") return 5.5;
+ if (hw == "service") return 3.8;
+ if (hw == "footway" || hw == "pedestrian" || hw == "path" || hw == "cycleway" || hw == "steps") return 2.4;
+ return 5.5;
+}
+
+struct LaserCutGeometry {
+ QPolygonF boundary;
+ QVector<QPolygonF> roadCurbs;
+ QVector<QPolygonF> waterRings;
+ QVector<QPolygonF> bldLow;   // < 10 m (1-3 floors)
+ QVector<QPolygonF> bldMid;   // 10-24 m (4-7 floors)
+ QVector<QPolygonF> bldHigh;  // >= 24 m (8+ floors)
+};
+
+LaserCutGeometry prepareLaserGeometry(const Project &project, const LaserCutOptions &opts) {
+ LaserCutGeometry g;
+ g.boundary = project.site.boundary;
+ QPainterPath siteClip;
+ siteClip.setFillRule(Qt::WindingFill);
+ if (g.boundary.size() >= 3) siteClip.addPolygon(g.boundary);
+ siteClip.closeSubpath();
+
+ if (opts.engraveRoads) {
+  QPainterPath mergedRoads;
+  mergedRoads.setFillRule(Qt::WindingFill);
+  for (const auto &f : project.features) {
+   if (f.layer != "roads" || f.geometry != Geometry::Line || f.rings.isEmpty()) continue;
+   const double w = laserRoadWidthM(f);
+   if (w < 2.8) continue;
+   QPainterPathStroker st;
+   st.setWidth(w);
+   st.setCapStyle(Qt::RoundCap);
+   st.setJoinStyle(Qt::RoundJoin);
+   for (const auto &r : f.rings) {
+    if (r.size() < 2) continue;
+    QPainterPath lp;
+    lp.moveTo(r.first());
+    for (int i = 1; i < r.size(); ++i) lp.lineTo(r[i]);
+    mergedRoads.addPath(st.createStroke(lp));
+   }
+  }
+  if (!mergedRoads.isEmpty()) {
+   QPainterPath clipped = siteClip.isEmpty() ? mergedRoads.simplified() : mergedRoads.simplified().intersected(siteClip);
+   for (const auto &poly : clipped.toSubpathPolygons()) {
+    if (poly.size() >= 3 && std::abs(ringArea(poly)) > 12.0) g.roadCurbs.append(poly);
+   }
+  }
+ }
+
+ if (opts.includeWater) {
+  QPainterPath waterPath;
+  waterPath.setFillRule(Qt::OddEvenFill);
+  for (const auto &f : project.features) {
+   if (f.layer != "water" || f.geometry != Geometry::Polygon || f.rings.isEmpty()) continue;
+   QPainterPath fp;
+   fp.setFillRule(Qt::OddEvenFill);
+   for (const auto &r : f.rings) if (r.size() >= 3) { fp.addPolygon(r); fp.closeSubpath(); }
+   waterPath.addPath(fp);
+  }
+  if (!waterPath.isEmpty()) {
+   QPainterPath clipped = siteClip.isEmpty() ? waterPath.simplified() : waterPath.simplified().intersected(siteClip);
+   for (const auto &poly : clipped.toSubpathPolygons()) {
+    if (poly.size() >= 3 && std::abs(ringArea(poly)) > 20.0) g.waterRings.append(poly);
+   }
+  }
+ }
+
+ for (const auto &f : project.features) {
+  if (!f.building() || f.geometry != Geometry::Polygon || f.rings.isEmpty()) continue;
+  const double h = f.knownHeight() ? f.height : 9.0;
+  auto &bucket = (h >= 24.0) ? g.bldHigh : (h >= 10.0 ? g.bldMid : g.bldLow);
+  for (const auto &r : f.rings) {
+   if (r.size() >= 3 && std::abs(ringArea(r)) > 4.0) bucket.append(r);
+  }
+ }
+ return g;
+}
+
+QString xmlEscLaser(const QString &s) {
+ QString out;
+ out.reserve(s.size() + 8);
+ for (const QChar ch : s) {
+  if (ch == '&') out += QStringLiteral("&amp;");
+  else if (ch == '<') out += QStringLiteral("&lt;");
+  else if (ch == '>') out += QStringLiteral("&gt;");
+  else if (ch == '"') out += QStringLiteral("&quot;");
+  else out += ch;
+ }
+ return out;
 }
 
 void drawPlanInRect(QPainter &p, const Project &project, const QVector<Layer> &layers, const Palette &pal, const QString &diagram, const QRectF &rect) {
@@ -51,37 +158,48 @@ bool exportLaserCutDxf(const Project &project, const LaserCutOptions &opts, cons
  QSaveFile out(filePath);
  if (!out.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
  QTextStream s(&out);
- s.setRealNumberPrecision(4);
+ s.setEncoding(QStringConverter::Utf8);
+ s.setRealNumberNotation(QTextStream::FixedNotation);
+ s.setRealNumberPrecision(3);
 
+ const auto g = prepareLaserGeometry(project, opts);
  const double mmPerM = 1000.0 / opts.scaleDenom;
- const double offset = project.site.radius * mmPerM + 15.0;
+ const QRectF br = g.boundary.boundingRect();
+ const double halfW = std::max(10.0, br.width() * 0.5 * mmPerM);
+ const double halfH = std::max(10.0, br.height() * 0.5 * mmPerM);
+ const double ox = halfW + 15.0;
+ const double oy = halfH + 22.0;
 
- s << "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n9\n$MEASUREMENT\n70\n1\n0\nENDSEC\n";
- s << "0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n4\n"
+ s << "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$INSUNITS\n70\n4\n9\n$MEASUREMENT\n70\n1\n0\nENDSEC\n";
+ s << "0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n7\n"
    << "0\nLAYER\n2\nLASER_CUT_BOUNDARY\n70\n0\n62\n1\n6\nCONTINUOUS\n"
-   << "0\nLAYER\n2\nLASER_CUT_BUILDINGS\n70\n0\n62\n1\n6\nCONTINUOUS\n"
+   << "0\nLAYER\n2\nLASER_CUT_BLD_LOW\n70\n0\n62\n1\n6\nCONTINUOUS\n"
+   << "0\nLAYER\n2\nLASER_CUT_BLD_MID\n70\n0\n62\n6\n6\nCONTINUOUS\n"
+   << "0\nLAYER\n2\nLASER_CUT_BLD_HIGH\n70\n0\n62\n30\n6\nCONTINUOUS\n"
    << "0\nLAYER\n2\nLASER_ENGRAVE_ROADS\n70\n0\n62\n5\n6\nCONTINUOUS\n"
    << "0\nLAYER\n2\nLASER_ENGRAVE_WATER\n70\n0\n62\n4\n6\nCONTINUOUS\n"
+   << "0\nLAYER\n2\nLASER_ENGRAVE_LABELS\n70\n0\n62\n3\n6\nCONTINUOUS\n"
    << "0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n";
 
- // Sheet 1: Baseplate boundary + road/water score lines
- writeDxfPolyMm(s, project.site.boundary, "LASER_CUT_BOUNDARY", mmPerM, offset, offset, true);
- for (const auto &f : project.features) {
-  if (f.rings.isEmpty()) continue;
-  if (opts.engraveRoads && f.layer == "roads" && f.geometry == Geometry::Line) {
-   for (const auto &r : f.rings) writeDxfPolyMm(s, r, "LASER_ENGRAVE_ROADS", mmPerM, offset, offset, false);
-  } else if (opts.includeWater && f.layer == "water" && f.geometry == Geometry::Polygon) {
-   for (const auto &r : f.rings) writeDxfPolyMm(s, r, "LASER_ENGRAVE_WATER", mmPerM, offset, offset, true);
-  }
- }
+ // Sheet 1: Baseplate boundary + Boolean-merged road curbs + clipped water engraving
+ writeDxfPolyMm(s, g.boundary, "LASER_CUT_BOUNDARY", mmPerM, ox, oy, true);
+ for (const auto &r : g.roadCurbs) writeDxfPolyMm(s, r, "LASER_ENGRAVE_ROADS", mmPerM, ox, oy, true);
+ for (const auto &r : g.waterRings) writeDxfPolyMm(s, r, "LASER_ENGRAVE_WATER", mmPerM, ox, oy, true);
+ writeDxfTextMm(s, ox - halfW, oy - halfH - 9.0, 3.2,
+                QString("%1  |  BASEPLATE  1:%2  (RED=CUT, BLUE=ENGRAVE)").arg(project.site.name).arg(qRound(opts.scaleDenom)),
+                "LASER_ENGRAVE_LABELS");
 
- // Sheet 2 (shifted right if separateBaseplate): Building footprints for cut-out massing
- const double bx = opts.separateBaseplate ? (offset * 3.0 + 20.0) : offset;
- if (opts.separateBaseplate) writeDxfPolyMm(s, project.site.boundary, "LASER_CUT_BOUNDARY", mmPerM, bx, offset, true);
- for (const auto &f : project.features) {
-  if (!f.building() || f.geometry != Geometry::Polygon) continue;
-  for (const auto &r : f.rings) writeDxfPolyMm(s, r, "LASER_CUT_BUILDINGS", mmPerM, bx, offset, true);
+ // Sheet 2 (shifted right if separateBaseplate): 3 height-tiered building cut layers for multi-layer maquettes
+ const double bx = opts.separateBaseplate ? (ox + halfW * 2.0 + 25.0) : ox;
+ if (opts.separateBaseplate) {
+  writeDxfPolyMm(s, g.boundary, "LASER_CUT_BOUNDARY", mmPerM, bx, oy, true);
+  writeDxfTextMm(s, bx - halfW, oy - halfH - 9.0, 3.2,
+                 QString("BUILDINGS BY HEIGHT TIER  |  LOW <10m (RED)  MID 10-24m (MAG)  HIGH >=24m (ORG)"),
+                 "LASER_ENGRAVE_LABELS");
  }
+ for (const auto &r : g.bldLow) writeDxfPolyMm(s, r, "LASER_CUT_BLD_LOW", mmPerM, bx, oy, true);
+ for (const auto &r : g.bldMid) writeDxfPolyMm(s, r, "LASER_CUT_BLD_MID", mmPerM, bx, oy, true);
+ for (const auto &r : g.bldHigh) writeDxfPolyMm(s, r, "LASER_CUT_BLD_HIGH", mmPerM, bx, oy, true);
 
  s << "0\nENDSEC\n0\nEOF\n";
  s.flush();
@@ -91,62 +209,90 @@ bool exportLaserCutDxf(const Project &project, const LaserCutOptions &opts, cons
 bool exportLaserCutSvg(const Project &project, const LaserCutOptions &opts, const QString &filePath) {
  if (project.features.isEmpty() || opts.scaleDenom <= 1.0) return false;
  QSaveFile out(filePath);
- if (!out.open(QIODevice::WriteOnly)) return false;
+ if (!out.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
+
+ const auto g = prepareLaserGeometry(project, opts);
  const double mmPerM = 1000.0 / opts.scaleDenom;
- const int w = std::max(300, qRound(opts.sheetWidthMm * 3.7795));
- const int h = std::max(240, qRound(opts.sheetHeightMm * 3.7795));
+ const QRectF br = g.boundary.boundingRect();
+ const double siteW = std::max(20.0, br.width() * mmPerM);
+ const double siteH = std::max(20.0, br.height() * mmPerM);
+ const double pad = 14.0;
+ const double sheetGap = 18.0;
+ const double totalW = opts.separateBaseplate ? (pad * 2.0 + siteW * 2.0 + sheetGap) : std::max(opts.sheetWidthMm, siteW + pad * 2.0);
+ const double totalH = std::max(siteH + pad * 2.0 + 14.0, opts.separateBaseplate ? (siteH + pad * 2.0 + 14.0) : opts.sheetHeightMm);
 
- QSvgGenerator svg;
- svg.setOutputDevice(&out);
- svg.setSize({w, h});
- svg.setViewBox(QRect(0, 0, w, h));
- svg.setTitle(project.site.name + QString(" Laser Cut 1:%1").arg(qRound(opts.scaleDenom)));
+ const double cx1 = opts.separateBaseplate ? (pad + siteW * 0.5) : (totalW * 0.5);
+ const double cy = pad + siteH * 0.5;
+ const double cx2 = opts.separateBaseplate ? (pad + siteW + sheetGap + siteW * 0.5) : cx1;
+ const QPointF bc = br.center();
 
- QPainter p(&svg);
- p.fillRect(QRect(0, 0, w, h), Qt::white);
- const double pxPerM = mmPerM * 3.7795;
- const QPointF c(w * 0.5, h * 0.5);
- auto mapPt = [&](QPointF q) { return QPointF(c.x() + q.x() * pxPerM, c.y() - q.y() * pxPerM); };
+ auto mapPts = [&](const QPolygonF &ring, double cx) -> QString {
+  int n = ring.size();
+  if (n > 1 && ring.first() == ring.last()) --n;
+  QString outPts;
+  outPts.reserve(n * 16);
+  for (int i = 0; i < n; ++i) {
+   const double px = cx + (ring[i].x() - bc.x()) * mmPerM;
+   const double py = cy - (ring[i].y() - bc.y()) * mmPerM;
+   if (i > 0) outPts += ' ';
+   outPts += QString::number(px, 'f', 3) + ',' + QString::number(py, 'f', 3);
+  }
+  return outPts;
+ };
 
- // Red hairline = CUT, Blue hairline = ENGRAVE
- p.setBrush(Qt::NoBrush);
- if (opts.engraveRoads) {
-  p.setPen(QPen(QColor("#0055ff"), 0.5));
-  for (const auto &f : project.features) {
-   if (f.layer != "roads" || f.geometry != Geometry::Line) continue;
-   for (const auto &r : f.rings) {
-    QPolygonF poly;
-    for (const auto &pt : r) poly.append(mapPt(pt));
-    p.drawPolyline(poly);
-   }
-  }
+ QTextStream s(&out);
+ s.setEncoding(QStringConverter::Utf8);
+ s << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+ s << QString("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%1mm\" height=\"%2mm\" viewBox=\"0 0 %1 %2\">\n")
+       .arg(totalW, 0, 'f', 2).arg(totalH, 0, 'f', 2);
+ s << "  <title>" << xmlEscLaser(project.site.name + QString(" Laser Cut 1:%1").arg(qRound(opts.scaleDenom))) << "</title>\n";
+ s << "  <desc>True 1:1 millimetre laser fabrication file. Hairline 0.05mm strokes: Red/Magenta/Orange=CUT, Blue/Cyan/Green=ENGRAVE.</desc>\n";
+
+ // Layer 1: Road Curb Engraving (Blue hairline #0055ff)
+ s << "  <g id=\"LASER_ENGRAVE_ROADS\" fill=\"none\" stroke=\"#0055ff\" stroke-width=\"0.08\">\n";
+ for (const auto &r : g.roadCurbs) {
+  if (r.size() >= 3) s << "    <polygon points=\"" << mapPts(r, cx1) << "\"/>\n";
  }
- if (opts.includeWater) {
-  p.setPen(QPen(QColor("#0099cc"), 0.5));
-  for (const auto &f : project.features) {
-   if (f.layer != "water" || f.geometry != Geometry::Polygon) continue;
-   for (const auto &r : f.rings) {
-    QPolygonF poly;
-    for (const auto &pt : r) poly.append(mapPt(pt));
-    p.drawPolygon(poly);
-   }
-  }
+ s << "  </g>\n";
+
+ // Layer 2: Water Engraving (Cyan hairline #0099cc)
+ s << "  <g id=\"LASER_ENGRAVE_WATER\" fill=\"none\" stroke=\"#0099cc\" stroke-width=\"0.08\">\n";
+ for (const auto &r : g.waterRings) {
+  if (r.size() >= 3) s << "    <polygon points=\"" << mapPts(r, cx1) << "\"/>\n";
  }
- p.setPen(QPen(QColor("#ff0000"), 0.5));
- {
-  QPolygonF bp;
-  for (const auto &pt : project.site.boundary) bp.append(mapPt(pt));
-  p.drawPolygon(bp);
+ s << "  </g>\n";
+
+ // Layer 3: Site Boundary Cut (Pure Red #ff0000)
+ s << "  <g id=\"LASER_CUT_BOUNDARY\" fill=\"none\" stroke=\"#ff0000\" stroke-width=\"0.08\">\n";
+ if (g.boundary.size() >= 3) {
+  s << "    <polygon points=\"" << mapPts(g.boundary, cx1) << "\"/>\n";
+  if (opts.separateBaseplate) s << "    <polygon points=\"" << mapPts(g.boundary, cx2) << "\"/>\n";
  }
- for (const auto &f : project.features) {
-  if (!f.building() || f.geometry != Geometry::Polygon) continue;
-  for (const auto &r : f.rings) {
-   QPolygonF poly;
-   for (const auto &pt : r) poly.append(mapPt(pt));
-   p.drawPolygon(poly);
-  }
+ s << "  </g>\n";
+
+ // Layer 4-6: Buildings separated into 3 height tiers for layered cardboard/acrylic assembly
+ s << "  <g id=\"LASER_CUT_BLD_LOW\" fill=\"none\" stroke=\"#ff0000\" stroke-width=\"0.08\">\n";
+ for (const auto &r : g.bldLow) s << "    <polygon points=\"" << mapPts(r, cx2) << "\"/>\n";
+ s << "  </g>\n";
+ s << "  <g id=\"LASER_CUT_BLD_MID\" fill=\"none\" stroke=\"#d4006a\" stroke-width=\"0.08\">\n";
+ for (const auto &r : g.bldMid) s << "    <polygon points=\"" << mapPts(r, cx2) << "\"/>\n";
+ s << "  </g>\n";
+ s << "  <g id=\"LASER_CUT_BLD_HIGH\" fill=\"none\" stroke=\"#ff5a00\" stroke-width=\"0.08\">\n";
+ for (const auto &r : g.bldHigh) s << "    <polygon points=\"" << mapPts(r, cx2) << "\"/>\n";
+ s << "  </g>\n";
+
+ // Layer 7: Sheet Labels & Scale (Green engrave #009944)
+ s << "  <g id=\"LASER_ENGRAVE_LABELS\" fill=\"#009944\" font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"3.2\">\n";
+ s << QString("    <text x=\"%1\" y=\"%2\">%3 · BASEPLATE 1:%4 (1:1 mm)</text>\n")
+       .arg(cx1 - siteW * 0.5, 0, 'f', 2).arg(cy + siteH * 0.5 + 7.5, 0, 'f', 2)
+       .arg(xmlEscLaser(project.site.name)).arg(qRound(opts.scaleDenom));
+ if (opts.separateBaseplate) {
+  s << QString("    <text x=\"%1\" y=\"%2\">BUILDINGS: LOW &lt;10m (RED) · MID 10-24m (MAG) · HIGH &gt;=24m (ORG)</text>\n")
+        .arg(cx2 - siteW * 0.5, 0, 'f', 2).arg(cy + siteH * 0.5 + 7.5, 0, 'f', 2);
  }
- p.end();
+ s << "  </g>\n";
+ s << "</svg>\n";
+ s.flush();
  return out.commit();
 }
 
@@ -289,7 +435,7 @@ bool exportSiteReportPdf(const Project &project,
 
  // ── PAGE 2: 2×2 Architectural Analytical Diagrams Matrix ──
  writer.newPage();
- drawHeader(tr("02 / BỘ SƠ ĐỒ PHÂN TÍCH ĐÔ THỊ", "02 / ARCHITECTURAL DIAGRAM MATRIX"), project.site.name, 2);
+ drawHeader(tr("02 / BỘ DIAGRAM PHÂN TÍCH ĐÔ THỊ", "02 / ARCHITECTURAL DIAGRAM MATRIX"), project.site.name, 2);
  const QVector<QPair<QString, QString>> diagPanels = {
   {"figure", tr("A. ĐẶC – RỖNG (FIGURE–GROUND)", "A. FIGURE–GROUND")},
   {"height", tr("B. CHIỀU CAO CÔNG TRÌNH", "B. BUILDING HEIGHTS")},

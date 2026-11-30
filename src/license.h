@@ -49,6 +49,10 @@ struct WelcomeOfferInfo {
  QString latestVersion;
  QString downloadUrl;
  QString updateNotes;
+ int exportCreditsRemaining = 0;
+ int exportCreditsGranted = 0;
+ bool referralClaimed = false;
+ QString referralCode;
 
  qint64 welcomeRemainingSec(qint64 nowUtc = 0) const;
  bool isUpdateAvailable(const QString &currentVersion) const;
@@ -85,6 +89,7 @@ public:
  const LicenseInfo &info() const { return info_; }
  const WelcomeOfferInfo &offer() const { return offer_; }
  bool isPro() const { return info_.isPro(); }
+ int exportCreditsRemaining() const { return offer_.exportCreditsRemaining; }
  bool busy() const { return busy_; }
  QString machineHash() const { return machineHash_; }
  QString serverUrl() const { return serverUrl_; }
@@ -101,6 +106,8 @@ public:
  // Online operations (async, non-blocking)
  void bootstrap();
  void activate(const QString &licenseKey);
+ void claimReferralCode(const QString &referralCode);
+ bool consumeExportCreditBlocking(const QString &featureName, QString *messageOut = nullptr);
  void refresh();
  void deactivate();
 

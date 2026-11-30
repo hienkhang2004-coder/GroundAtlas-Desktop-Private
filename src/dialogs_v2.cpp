@@ -61,14 +61,14 @@ StyleGalleryDialog::StyleGalleryDialog(const QString &activeStyle,
                                        std::function<void(const QString &)> onPickStyle,
                                        std::function<void(const QString &)> onPickDiagram,
                                        QWidget *parent) : QDialog(parent) {
- setWindowTitle(bi(english, "Thư viện Phong cách & Bộ sơ đồ — GroundAtlas", "Style & Diagram Library — GroundAtlas"));
+ setWindowTitle(bi(english, "Thư viện Phong cách & Bộ Diagram — GroundAtlas", "Style & Diagram Library — GroundAtlas"));
  resize(880, 640);
  auto *root = new QVBoxLayout(this);
  root->setContentsMargins(18, 16, 18, 16);
  root->setSpacing(10);
 
  auto *search = new QLineEdit(this);
- search->setPlaceholderText(bi(english, "Tìm trong 39 phong cách & 20 bộ sơ đồ…", "Search 39 architectural styles & 20 diagram kits…"));
+ search->setPlaceholderText(bi(english, "Tìm trong 39 phong cách & 20 bộ Diagram…", "Search 39 architectural styles & 20 diagram kits…"));
  root->addWidget(search);
 
  auto *tabs = new QTabWidget(this);
@@ -118,7 +118,7 @@ StyleGalleryDialog::StyleGalleryDialog(const QString &activeStyle,
  auto *kitGrid = new QGridLayout(kitHost);
  kitGrid->setSpacing(10);
  kitScroll->setWidget(kitHost);
- tabs->addTab(kitScroll, bi(english, "20 Bộ sơ đồ đồ án", "20 Studio Diagram Kits"));
+ tabs->addTab(kitScroll, bi(english, "20 Bộ Diagram đồ án", "20 Studio Diagram Kits"));
 
  const auto kits = ga::diagramPresets();
  for (int i = 0; i < kits.size(); ++i) {
@@ -135,7 +135,7 @@ StyleGalleryDialog::StyleGalleryDialog(const QString &activeStyle,
   name->setStyleSheet("font-weight:600;");
   name->setWordWrap(true);
   cl->addWidget(name);
-  auto *btn = new QPushButton(bi(english, "Áp dụng bộ sơ đồ", "Apply diagram kit"), card);
+  auto *btn = new QPushButton(bi(english, "Áp dụng bộ Diagram", "Apply diagram kit"), card);
   connect(btn, &QPushButton::clicked, this, [this, id = kit.id, onPickDiagram] {
    if (onPickDiagram) onPickDiagram(id);
    accept();
@@ -199,22 +199,24 @@ ExportStudioDialog::ExportStudioDialog(const QString &siteName,
 
  struct ExportItem { QString id, titleVi, titleEn, descVi, descEn; bool primary = false; };
  const QVector<ExportItem> items = {
-  {"project-kit",  "Bộ hồ sơ Đồ án 1-Click (8 tệp)", "1-Click Presentation Kit (8 files)", "Tự xuất trọn thư mục: 4K Suushka + 4K Nắng 3D + Mặt cắt SVG/DXF + CAD 3D + SketchUp + PDF A3 + GIF Nắng!", "Auto-exports full folder: 4K Plan + 4K Sun 3D + Section SVG/DXF + CAD 3D + SketchUp + A3 PDF + Sun GIF!", true},
+  {"project-kit",  "Bộ hồ sơ Đồ án 1-Click (8 tệp)", "1-Click Presentation Kit (8 files)", "Tự xuất trọn thư mục: 4K Mặt bằng + 4K Nắng 3D + Mặt cắt SVG/DXF + CAD 3D + SketchUp + PDF A3 + GIF Nắng", "Auto-exports full folder: 4K Plan + 4K Sun 3D + Section SVG/DXF + CAD 3D + SketchUp + A3 PDF + Sun GIF", true},
   {"sun-gif",      "Hoạt ảnh Nắng 1 ngày (.GIF)", "Full-Day Sun Timelapse (.GIF)", "Render trực tiếp từ GPU chuyển động nắng 06:30→17:30 thả thẳng vào slide/PowerPoint", "GPU-rendered 06:30→17:30 solar shadow study GIF ready for PowerPoint & Keynote", true},
   {"turntable-gif","Hoạt ảnh Xoay 360° (.GIF)", "360° Orbital Turntable (.GIF)", "Quay 360° mượt quanh khu đất & khối công trình đề xuất kèm bóng đổ 4096px + SSAO", "Smooth 360° orbit around site & proposed massing with 4096px shadows + SSAO", true},
-  {"skp",          "SketchUp (.SKP thật)", "SketchUp (Native .SKP)", "Xuất COLLADA mét & tự gọi SketchUp lưu thành file .skp chuẩn", "Exports metric COLLADA & triggers SketchUp to save a true .skp", true},
-  {"blend",        "Blender (.BLEND thật)", "Blender (Native .BLEND)", "Tự chạy Blender dựng đèn Sun, Sky, Camera 3/4 & lưu .blend thật", "Runs headless Blender to add Sun, Sky, Camera & save a true .blend", true},
-  {"autocad",      "AutoCAD (.DXF mở ngay)", "AutoCAD (Open .DXF)", "Xuất DXF phân lớp chuẩn (GA_BUILDINGS, GA_PLOT, GA_PROPOSED, GA_CONTOURS) & mở AutoCAD", "Layered DXF (GA_BUILDINGS, GA_PLOT, GA_PROPOSED, GA_CONTOURS) & launch AutoCAD", true},
+  {"skp",          "SketchUp (.SKP gốc)", "SketchUp (Native .SKP)", "File .skp nhị phân 1:1 chuẩn render: parapet, 5 Scene, 29 cây 2D pastel, xe hơi & người, Tag sạch", "Native binary 1:1 render-ready .skp: parapets, 5 Scenes, 29 pastel trees, cars & people, clean Tags", true},
+  {"blend",        "Blender (.BLEND thật)", "Blender (Native .BLEND)", "Tự gom 5 Collection Outliner, bầu trời vật lý Nishita Sky, AgX & 3 Camera (3/4, Trục đo, Mặt bằng)", "Auto-sorts 5 Outliner Collections, Nishita Physical Sky, AgX & 3 Cameras (3/4, Iso, Top)", true},
+  {"autocad",      "AutoCAD (.DXF mở ngay)", "AutoCAD (Open .DXF)", "21 lớp CAD chuẩn: gộp bó vỉa đường, tim đường nét đứt, tên phố, nhãn tầng, mũi tên Bắc, khung tên", "21 CAD layers: merged road curbs, dashed centerlines, street names, heights, North arrow & scale bar", true},
   {"png-4k",       "Ảnh PNG 4K (3840×2160)", "4K Render PNG (3840×2160)", "Render trực tiếp GPU 4K không dính HUD, nét căng cho dàn trang đồ án", "Clean HUD-free GPU 4K render ready for presentation boards", true},
   {"png-8k-alpha", "PNG 8K Nền trong suốt", "8K Transparent PNG", "Ảnh 7680×4320 tách nền alpha, thả thẳng vào Photoshop / InDesign", "7680×4320 alpha-transparent render for Photoshop / InDesign", true},
-  {"report",       "Báo cáo Đồ án 3 trang (.PDF)", "3-Page Site Report (.PDF)", "Tự dàn trang A3: TMB + Số liệu BCR + 4 Sơ đồ + Mặt cắt + Khí hậu", "Auto-laid-out A3 board: Plan + BCR + 4 Diagrams + Section + Climate", true},
-  {"dxf",          "2D/3D CAD (.DXF)", "2D/3D CAD (.DXF)", "Bản vẽ CAD phân lớp đơn vị mét cho AutoCAD / Revit / ArchiCAD", "Metric layered CAD drawing for AutoCAD / Revit / ArchiCAD", false},
-  {"dae",          "SketchUp COLLADA (.DAE)", "SketchUp COLLADA (.DAE)", "Mô hình 3D Z-up 1:1 mét giữ nhóm vật liệu, nạp mượt vào SketchUp", "Z-up metric 3D model preserving material groups for SketchUp", false},
-  {"glb",          "glTF 2.0 nhị phân (.GLB)", "Binary glTF 2.0 (.GLB)", "Chuẩn 3D hiện đại cho Blender, Lumion, Unreal, Twinmotion", "Modern 3D binary mesh for Blender, Lumion, Unreal, Twinmotion", false},
-  {"stl",          "In 3D / Mô hình sa bàn (.STL)", "3D Print Mesh (.STL)", "Lưới tam giác nhị phân kèm đế khu đất cho máy in 3D & Rhino", "Binary triangle mesh with site plinth for 3D printing & Rhino", false},
-  {"svg",          "Vector 2D (.SVG)", "2D Vector (.SVG)", "Bản vẽ nét vector chỉnh sửa trực tiếp trên Illustrator / Figma", "Editable vector linework for Illustrator / Figma", false},
+  {"report",       "Báo cáo Đồ án 3 trang (.PDF)", "3-Page Site Report (.PDF)", "Tự dàn trang A3: TMB + Số liệu BCR + 4 Diagram + Mặt cắt + Khí hậu", "Auto-laid-out A3 board: Plan + BCR + 4 Diagrams + Section + Climate", true},
+  {"dxf",          "2D/3D CAD (.DXF)", "2D/3D CAD (.DXF)", "Bản vẽ CAD 1:1 mét có LTYPE nét đứt/tim, bó vỉa gộp sạch, tên đường, đồng mức & giải tỏa lô đất", "Metric 1:1 CAD with dashed/center LTYPE, merged curbs, street labels, contours & plot cutout", false},
+  {"glb",          "glTF 2.0 PBR (.GLB)", "Binary glTF 2.0 PBR (.GLB)", "Tách sẵn node theo lớp (GA_*) & vật liệu PBR vật lý (nước, kính, sơn xe, asphalt) cho Lumion/D5/Twinmotion", "Semantic GA_* node hierarchy & physical PBR (water, glass, car paint, asphalt) for Lumion/D5/Twinmotion", false},
+  {"obj",          "Wavefront 3D (.OBJ + .MTL)", "Wavefront 3D (.OBJ + .MTL)", "Nhóm đối tượng o GA_* + tệp vật liệu .mtl đi kèm, mở chuẩn cho Rhino, 3ds Max, Cinema 4D, Revit", "Semantic o GA_* object groups + companion .mtl material library for Rhino, 3ds Max, C4D & Revit", false},
+  {"dae",          "COLLADA 3D (.DAE)", "COLLADA 3D (.DAE)", "Mô hình 3D Z-up 1:1 mét giữ đầy đủ node theo lớp, parapet, cây/xe/người & địa hình DEM", "Z-up metric 3D model preserving semantic GA_* nodes, parapets, trees/cars/people & DEM terrain", false},
+  {"stl",          "In 3D sa bàn (.STL)", "3D Print Maquette (.STL)", "Khối đặc kín nước (watertight), tự co chuẩn bàn in 200 mm, đặt phẳng Z = 0, bỏ chi tiết dễ gãy", "Watertight solid maquette auto-scaled to 200 mm print bed, Z = 0 flush, print-safe geometry", false},
+  {"svg",          "Vector phân lớp (.SVG)", "Layered Vector (.SVG)", "12 lớp <g id=\"GA_*\"> sạch sẽ mở trực tiếp trong Illustrator / Figma (bó vỉa gộp, bóng nhà, tên phố)", "12 named <g id=\"GA_*\"> layers ready for Illustrator / Figma (merged roads, drop shadows, street labels)", false},
   {"pdf",          "Bản vẽ A3 (.PDF)", "A3 Sheet (.PDF)", "Tờ bản vẽ 2D khổ A3 độ nét cao sẵn sàng in ấn", "High-resolution A3 architectural drawing sheet", false},
-  {"laser-dxf",    "Cắt Laser 1:1000 (.DXF)", "Laser Cut 1:1000 (.DXF)", "Tách nét cắt đỏ (đế + khối nhà) & nét khắc xanh (đường/nước)", "Separated red cut lines (base + buildings) & blue score lines", false},
+  {"laser-dxf",    "Cắt Laser 1:1000 (.DXF)", "Laser Cut 1:1000 (.DXF)", "Bó vỉa đường khắc xanh gộp sạch + tách 3 tầng cao công trình (Thấp / Trung / Cao) để xếp lớp mô hình", "Clean merged blue road curbs + 3 building height cut tiers (Low / Mid / High) for layered maquettes", false},
+  {"laser-svg",    "Cắt Laser 1:1 mm (.SVG)", "Laser Cut 1:1 mm (.SVG)", "Tệp SVG đơn vị mm thật có sẵn lớp cắt đỏ/tím/cam theo chiều cao nhà cho LightBurn / Illustrator", "True 1:1 mm SVG with color-coded height tiers & clean road curbs for LightBurn / Illustrator", false},
   {"geojson",      "Dữ liệu GIS (.GeoJSON)", "GIS Data (.GeoJSON)", "Toàn bộ thuộc tính WGS84 dùng cho QGIS / ArcGIS / Grasshopper", "Full WGS84 attributes for QGIS / ArcGIS / Grasshopper", false},
   {"png",          "Ảnh khung nhìn (.PNG)", "Viewport Snapshot (.PNG)", "Chụp nhanh khung nhìn hiện tại theo đúng tỷ lệ cửa sổ", "Quick snapshot matching the current viewport", false},
  };
@@ -231,7 +233,7 @@ ExportStudioDialog::ExportStudioDialog(const QString &siteName,
   auto *h = new QLabel(bi(english, it.titleVi.toUtf8().constData(), it.titleEn.toUtf8().constData()), card);
   h->setStyleSheet("font-weight:600;font-size:12px;");
   headRow->addWidget(h, 1);
-  const bool bridgeReady = (it.id == "skp" && dcc.sketchup.found()) || (it.id == "blend" && dcc.blender.found()) || (it.id == "autocad" && dcc.autocad.found());
+  const bool bridgeReady = (it.id == "skp" && dcc.sketchup.found()) || (it.id == "blend" && dcc.blender.found()) || (it.id == "autocad" && dcc.autocad.found()) || (it.id == "obj" && dcc.rhino.found());
   if (bridgeReady) {
    auto *badge = new QLabel(bi(english, "● Sẵn sàng", "● Ready"), card);
    badge->setObjectName("ready-badge");
@@ -422,7 +424,7 @@ CommandPaletteDialog::CommandPaletteDialog(const QVector<Entry> &entries, bool e
 
  auto *input = new QLineEdit(this);
  input->setObjectName("place-search");
- input->setPlaceholderText(bi(english, "Gõ tên sơ đồ, phong cách, hoặc lệnh (vd: suushka, nắng, 4K, sketchup, thước)…",
+ input->setPlaceholderText(bi(english, "Gõ tên Diagram, phong cách, hoặc lệnh (vd: suushka, nắng, 4K, sketchup, thước)…",
                               "Type a diagram, style, or command (e.g. suushka, sun, 4K, sketchup, ruler)…"));
  root->addWidget(input);
 

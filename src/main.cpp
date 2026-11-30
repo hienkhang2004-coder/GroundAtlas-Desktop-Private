@@ -82,7 +82,7 @@ int main(int argc,char **argv){
 #ifndef Q_OS_MACOS
  QApplication::setAttribute(Qt::AA_DontUseNativeDialogs,true);
 #endif
- QApplication app(argc,argv);app.setApplicationName("GroundAtlas Desktop");app.setApplicationVersion("2.3.3");app.setOrganizationName("GroundAtlas");app.setStyleSheet(workspaceStyle());installApplicationChrome(app);
+ QApplication app(argc,argv);app.setApplicationName("GroundAtlas Desktop");app.setApplicationVersion("2.4.0");app.setOrganizationName("GroundAtlas");app.setStyleSheet(workspaceStyle());installApplicationChrome(app);
 #ifdef Q_OS_WIN
  app.setStyle("Fusion");app.setFont(QFont("Segoe UI Variable Text",10));
 #elif defined(Q_OS_MACOS)

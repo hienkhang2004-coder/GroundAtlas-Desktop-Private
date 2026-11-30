@@ -40,6 +40,9 @@ public:
  void setPlacingModel3d(bool active);
  bool isPlacingModel3d() const {return placingModel3d_;}
  void focusModel3d(int index);
+ void snapSelectedModelToTerrain();
+ void setFacadeSolarEnabled(bool enabled);
+ bool facadeSolarEnabled() const {return facadeSolarEnabled_;}
  void beginPlotDrawing();
  void finishPlotDrawing();
  void undoPlotVertex();
@@ -123,6 +126,7 @@ signals:
  void sectionCutChanged(QPointF a,QPointF b,bool active);
  void dockActionTriggered(QString actionId);
  void model3dMoved(int index,double x,double y);
+ void model3dTransformed(int index,double x,double y,double z,double yawDeg);
  void placingModel3dChanged(bool active);
  void hanoiPlanningToggled(bool enabled);
  void basemapModeChanged(QString mode);
@@ -154,6 +158,23 @@ private:
  int selectedModel3d_=-1;
  bool placingModel3d_=false,draggingModel3d_=false;
  QPointF dragModelStartLocal_,dragModelStartXY_;
+ enum GizmoPart{GizmoNone=0,GizmoXY=1,GizmoX=2,GizmoY=3,GizmoZ=4,GizmoYaw=5};
+ int dragGizmoPart_=GizmoNone,hoverGizmoPart_=GizmoNone;
+ double dragModelStartZ_=0.0,dragModelStartYaw_=0.0,dragStartScreenAngle_=0.0;
+ QPointF dragStartScreenPos_;
+ struct GpuModelSpan{int modelIndex=-1;int firstVertex=0;int vertexCount=0;};
+ QOpenGLBuffer modelsBuffer_{QOpenGLBuffer::VertexBuffer};
+ QOpenGLVertexArrayObject modelsVao_;
+ QVector<GpuModelSpan> modelSpans_;
+ quint64 modelsGeomKey_=0;
+ bool modelsUploadDirty_=false;
+ double terrainDemBase_=0.0;
+ static constexpr int kSolarSteps=11;
+ bool facadeSolarEnabled_=false,facadeSolarDirty_=true;
+ GLuint solarArrayFbo_=0,solarArrayTex_=0;
+ int solarArraySize_=1024,solarStepCount_=0;
+ QVector3D solarStepDirs_[kSolarSteps];
+ QMatrix4x4 solarStepMats_[kSolarSteps];
  bool drawingPlot_=false,freehandPlot_=false,skipPlotRelease_=false;
  int dragPlotVertex_=-1;
  bool dragPlotWhole_=false;
@@ -241,6 +262,14 @@ private:
  void destroySsaoBuffers();
  void rebuildSunDome();
  void uploadSunDome();
+ void uploadModels3d();
+ double terrainHeightAt(const QPointF &local) const;
+ QMatrix4x4 modelToMapMatrix(const ga::ImportedModel3D &m) const;
+ QPointF projectWorld3D(const QPointF &localXY,double z) const;
+ int hitTestModelGizmo(const QPointF &screenPos) const;
+ void initSolarArrayFbo();
+ void destroySolarArrayFbo();
+ void bakeFacadeSolarShadows(float worldW);
  void uploadHanoiPlanTexture();
  void reloadTerrainDem();
  void renderScene3DToTarget(GLuint targetFbo,int pixelW,int pixelH,const QSize &logicalSize,bool drawBasemap,bool transparentBg);

@@ -10,6 +10,17 @@ import {
   type LeasePayload,
 } from "./crypto.ts";
 import { renderAdminHtml, renderLandingHtml } from "./pages.ts";
+import {
+  claimDesktopReferral,
+  confirmDesktopPaidConversion,
+  consumeDesktopExportCredit,
+  discountedAmountVnd,
+  ensureReferralTables,
+  getMachineExportCredits,
+  normalizeReferralCode,
+  recordDesktopPendingConversion,
+  validateReferralCode,
+} from "./referrals.ts";
 
 export interface D1Like {
   prepare(sql: string): {
@@ -410,6 +421,7 @@ async function fulfillPaidOrder(env: Env, order: OrderRow, provider: string, txI
     .bind(provider, txId, plainKey, ts, order.order_code)
     .run();
 
+  await confirmDesktopPaidConversion(env.DB, order.order_code, ts);
   await sendLicenseEmail(env, order.buyer_email, plainKey, order.seats, order.order_code);
   return plainKey;
 }
@@ -510,7 +522,46 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
         .bind(ts, ver, mh)
         .run();
     }
-    return json(await computePricing(env, mh), 200, cors);
+    const [pricing, credits] = await Promise.all([computePricing(env, mh), getMachineExportCredits(env.DB, mh)]);
+    return json(
+      {
+        ...pricing,
+        export_credits_remaining: credits.remaining,
+        export_credits_granted: credits.granted,
+        export_credits_used: credits.used,
+        referral_claimed: credits.claimed,
+        referral_code: credits.referral_code,
+      },
+      200,
+      cors
+    );
+  }
+
+  // ── Unified Referral Endpoints (15% checkout discount + 5 free Pro exports per physical PC) ──
+  if (request.method === "GET" && path === "/v1/referral/check") {
+    const rl = await checkRateLimit(env, ip, "ref_check", 40, 600);
+    if (!rl.allowed) return json({ error: "RATE_LIMITED" }, 429, { "Retry-After": String(rl.retryAfter), ...cors });
+    const rawCode = url.searchParams.get("code") || "";
+    const mh = url.searchParams.get("machine_hash") || "";
+    const buyerEmail = url.searchParams.get("email") || "";
+    const check = await validateReferralCode(env.DB, rawCode, { buyerEmail, machineHash: mh });
+    return json(check, check.valid ? 200 : 400, cors);
+  }
+
+  if (request.method === "POST" && path === "/v1/referral/claim") {
+    const rl = await checkRateLimit(env, ip, "ref_claim", 10, 600);
+    if (!rl.allowed) return json({ error: "RATE_LIMITED", message: "Thử quá nhiều lần. Vui lòng đợi vài phút." }, 429, { "Retry-After": String(rl.retryAfter), ...cors });
+    const body = (await request.json().catch(() => ({}))) as { referral_code?: string; code?: string; machine_hash?: string };
+    const result = await claimDesktopReferral(env.DB, body.referral_code || body.code || "", body.machine_hash || "");
+    return json(result, result.status, cors);
+  }
+
+  if (request.method === "POST" && path === "/v1/consume-credit") {
+    const rl = await checkRateLimit(env, ip, "consume_credit", 30, 600);
+    if (!rl.allowed) return json({ error: "RATE_LIMITED", message: "Thao tác quá nhanh. Vui lòng đợi một chút." }, 429, { "Retry-After": String(rl.retryAfter), ...cors });
+    const body = (await request.json().catch(() => ({}))) as { machine_hash?: string; feature?: string };
+    const result = await consumeDesktopExportCredit(env.DB, body.machine_hash || "");
+    return json(result, result.ok ? 200 : 402, cors);
   }
 
   // ── POST /v1/telemetry/compat (Anonymous GPU / OpenGL compatibility health beacon) ──
@@ -752,6 +803,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       name?: string;
       seats?: number;
       machine_hash?: string;
+      referral_code?: string;
     };
     const email = (body.email || "").trim().toLowerCase();
     const name = (body.name || "").trim().slice(0, 80);
@@ -763,21 +815,69 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 
     const pricing = await computePricing(env, mh);
     const pkg = pricing.packages.find((p) => p.seats === seats) || pricing.packages[0];
+    const originalAmount = pkg.price_vnd;
+    let finalAmount = originalAmount;
+    let appliedReferralCode = "";
+    let discountPercent = 0;
+    let commissionPercent = 20;
+
+    let rawRef = String(body.referral_code || "").trim();
+    if (!rawRef && isValidMachineHash(mh)) {
+      const mCred = await getMachineExportCredits(env.DB, mh);
+      if (mCred.referral_code) rawRef = mCred.referral_code;
+    }
+    if (rawRef) {
+      const refCheck = await validateReferralCode(env.DB, rawRef, { buyerEmail: email, machineHash: mh });
+      if (!refCheck.valid) {
+        return json({ error: "INVALID_REFERRAL_CODE", message: refCheck.message }, 400, cors);
+      }
+      appliedReferralCode = refCheck.code;
+      discountPercent = refCheck.discount_percent;
+      commissionPercent = refCheck.commission_percent;
+      finalAmount = discountedAmountVnd(originalAmount, discountPercent);
+    }
+
+    const discountVnd = Math.max(0, originalAmount - finalAmount);
     const orderCode = generateOrderCode();
     const pollToken = randomHex(16); // 128-bit secret bound to checkout session
     const ts = nowSec();
 
-    await env.DB.prepare(
-      `INSERT INTO orders (order_code, poll_token, buyer_email, buyer_name, machine_hash, seats, amount_vnd, batch_id, status, provider, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'sepay', ?)`
-    )
-      .bind(orderCode, pollToken, email, name, isValidMachineHash(mh) ? mh : "", seats, pkg.price_vnd, pricing.batch_id, ts)
-      .run();
+    await ensureReferralTables(env.DB);
+
+    try {
+      await env.DB.prepare(
+        `INSERT INTO orders (order_code, poll_token, buyer_email, buyer_name, machine_hash, seats, amount_vnd, original_amount_vnd, discount_vnd, referral_code, batch_id, status, provider, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'sepay', ?)`
+      )
+        .bind(orderCode, pollToken, email, name, isValidMachineHash(mh) ? mh : "", seats, finalAmount, originalAmount, discountVnd, appliedReferralCode, pricing.batch_id, ts)
+        .run();
+    } catch {
+      await env.DB.prepare(
+        `INSERT INTO orders (order_code, poll_token, buyer_email, buyer_name, machine_hash, seats, amount_vnd, batch_id, status, provider, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'sepay', ?)`
+      )
+        .bind(orderCode, pollToken, email, name, isValidMachineHash(mh) ? mh : "", seats, finalAmount, pricing.batch_id, ts)
+        .run();
+    }
+
+    if (appliedReferralCode) {
+      await recordDesktopPendingConversion(env.DB, {
+        orderCode,
+        seats,
+        referralCode: appliedReferralCode,
+        buyerEmail: email,
+        machineHash: isValidMachineHash(mh) ? mh : "",
+        originalAmountVnd: originalAmount,
+        discountPercent,
+        paidAmountVnd: finalAmount,
+        commissionPercent,
+      });
+    }
 
     const bankBin = env.VIETQR_BANK_BIN || "970422";
     const acctNo = env.VIETQR_ACCOUNT_NO || "0000000000";
     const acctName = env.VIETQR_ACCOUNT_NAME || "GROUNDATLAS";
-    const qrUrl = `https://img.vietqr.io/image/${encodeURIComponent(bankBin)}-${encodeURIComponent(acctNo)}-compact2.png?amount=${pkg.price_vnd}&addInfo=${encodeURIComponent(orderCode)}&accountName=${encodeURIComponent(acctName)}`;
+    const qrUrl = `https://img.vietqr.io/image/${encodeURIComponent(bankBin)}-${encodeURIComponent(acctNo)}-compact2.png?amount=${finalAmount}&addInfo=${encodeURIComponent(orderCode)}&accountName=${encodeURIComponent(acctName)}`;
 
     return json(
       {
@@ -785,7 +885,11 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
         order_code: orderCode,
         poll_token: pollToken,
         seats,
-        amount_vnd: pkg.price_vnd,
+        original_amount_vnd: originalAmount,
+        discount_percent: discountPercent,
+        discount_vnd: discountVnd,
+        referral_code: appliedReferralCode,
+        amount_vnd: finalAmount,
         batch_name: pricing.batch_name,
         bank_bin: bankBin,
         account_no: acctNo,

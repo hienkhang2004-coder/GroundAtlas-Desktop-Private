@@ -874,7 +874,7 @@ LiveSectionDock::LiveSectionDock(QWidget *parent) : QWidget(parent), impl_(new I
  hl->setContentsMargins(12, 0, 10, 0);
  hl->setSpacing(6);
 
- impl_->title = new QLabel("MẶT CẮT TRỰC TIẾP A–A'", bar);
+ impl_->title = new QLabel("MẶT CẮT ĐỊA HÌNH A–A'", bar);
  impl_->title->setObjectName("eyebrow");
  hl->addWidget(impl_->title, 1);
 
@@ -923,7 +923,7 @@ void LiveSectionDock::setSectionData(const ga::SectionData &data, const QString 
  impl_->canvas->update();
  const QLocale loc(impl_->english ? "en_US" : "vi_VN");
  impl_->title->setText(QString("%1  ·  %2 m  ·  %3 %4")
-  .arg(trBi(impl_->english, "MẶT CẮT TRỰC TIẾP A–A'", "LIVE SECTION A–A'"))
+  .arg(trBi(impl_->english, "MẶT CẮT ĐỊA HÌNH A–A'", "LIVE SECTION A–A'"))
   .arg(loc.toString(qRound(data.length)))
   .arg(data.buildings.size())
   .arg(trBi(impl_->english, "công trình cắt qua (kéo A / A' trên khung nhìn)", "cut buildings (drag A / A' on viewport)")));

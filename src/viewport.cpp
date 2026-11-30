@@ -1,5 +1,6 @@
 #include "viewport.h"
 #include "analysis.h"
+#include "exporter.h"
 #include "gifwriter.h"
 #include "sitegeometry.h"
 #include "planpainter.h"
@@ -19,7 +20,6 @@
 #include <QHideEvent>
 #include <QSignalBlocker>
 #include <QSaveFile>
-#include <QSvgGenerator>
 #include <QPdfWriter>
 #include <QPageSize>
 #include <QPainterPath>
@@ -157,12 +157,15 @@ void Viewport::cleanupGL(){
   basemap_->release();
   if(shadowTex_){glDeleteTextures(1,&shadowTex_);shadowTex_=0;}
   if(shadowFbo_){glDeleteFramebuffers(1,&shadowFbo_);shadowFbo_=0;}
+  destroySolarArrayFbo();
   if(hanoiPlanTex_){glDeleteTextures(1,&hanoiPlanTex_);hanoiPlanTex_=0;}
   destroySsaoBuffers();
   buffer_.destroy();
   vao_.destroy();
   sunBuffer_.destroy();
   sunVao_.destroy();
+  modelsBuffer_.destroy();
+  modelsVao_.destroy();
   planTexBuffer_.destroy();
   planTexVao_.destroy();
   quadVao_.destroy();
@@ -174,9 +177,10 @@ void Viewport::cleanupGL(){
   ssaoBlurShader_.removeAllShaders();
   planTexShader_.removeAllShaders();
   planTexVerts_=0;
+  modelSpans_.clear();
   doneCurrent();
  }
- dirty_=uploadDirty_=sunDirty_=sunUploadDirty_=planDirty_=contextViewDirty_=hanoiPlanTexDirty_=true;
+ dirty_=uploadDirty_=sunDirty_=sunUploadDirty_=modelsUploadDirty_=facadeSolarDirty_=planDirty_=contextViewDirty_=hanoiPlanTexDirty_=true;
 }
 void Viewport::resizeGL(int,int){contextViewDirty_=planDirty_=true;}
 void Viewport::resizeEvent(QResizeEvent *event){
@@ -212,13 +216,38 @@ void Viewport::setProject(const ga::Project *p){project_=p;planGeometry_={};inte
 void Viewport::setLayers(const QVector<ga::Layer> &v){interactionImage_.clear();layers_=v;dirty_=planDirty_=planCacheDirty_=true;basemap_->setPresentation(layers_,palette_,contextStyled_);update();}
 void Viewport::setPalette(const ga::Palette &p){interactionImage_.clear();palette_=p;dirty_=planDirty_=planCacheDirty_=true;basemap_->setPresentation(layers_,palette_,contextStyled_);update();}
 void Viewport::setDiagram(const QString &s){interactionImage_.clear();diagram_=s;dirty_=planDirty_=planCacheDirty_=true;update();}
-void Viewport::setPlot(const ga::PlotDesign &p){plot_=p;if(massing_.enabled)dirty_=true;update();}
-void Viewport::setMassing(const ga::MassingConfig &m){if(massing_==m)return;massing_=m;dirty_=true;update();}
+void Viewport::setPlot(const ga::PlotDesign &p){plot_=p;if(massing_.enabled){dirty_=true;facadeSolarDirty_=true;}update();}
+void Viewport::setMassing(const ga::MassingConfig &m){if(massing_==m)return;massing_=m;dirty_=true;facadeSolarDirty_=true;update();}
 void Viewport::setModels3d(const QVector<ga::ImportedModel3D> &models){
+ quint64 key=14695981039346656037ULL;
+ auto mix=[&](quint64 v){key^=v;key*=1099511628211ULL;};
+ mix(quint64(models.size()));
+ for(const auto &m:models){
+  mix(quint64(qHash(m.id)));
+  mix(quint64(m.rawTriangles.size()));
+  mix(quint64(m.overrideColor?1:0));
+  mix(quint64(m.tintColor.rgba()));
+ }
  models3d_=models;
  if(selectedModel3d_>=models3d_.size())selectedModel3d_=models3d_.isEmpty()?-1:models3d_.size()-1;
  if(models3d_.isEmpty()&&placingModel3d_)setPlacingModel3d(false);
- dirty_=true;
+ // Only re-upload the lightweight model VBO when geometry or tint actually changes — NEVER rebuild the city mesh!
+ if(key!=modelsGeomKey_){modelsGeomKey_=key;modelsUploadDirty_=true;}
+ facadeSolarDirty_=true;
+ update();
+}
+void Viewport::snapSelectedModelToTerrain(){
+ if(selectedModel3d_<0||selectedModel3d_>=models3d_.size())return;
+ auto &m=models3d_[selectedModel3d_];
+ m.z=0.0;
+ facadeSolarDirty_=true;
+ emit model3dTransformed(selectedModel3d_,m.x,m.y,m.z,m.yawDeg);
+ update();
+}
+void Viewport::setFacadeSolarEnabled(bool enabled){
+ if(facadeSolarEnabled_==enabled)return;
+ facadeSolarEnabled_=enabled;
+ if(enabled)facadeSolarDirty_=true;
  update();
 }
 void Viewport::setSelectedModel3d(int index){
@@ -295,14 +324,106 @@ void Viewport::setGraphicsConfig(const ga::ResolvedGraphicsConfig &cfg){
 }
 void Viewport::reloadTerrainDem(){
  terrainDem_={};
+ terrainDemBase_=0.0;
  if(!terrain3d_||!project_||envDirectory_.isEmpty())return;
  const auto fields=ga::environmentFields(envDirectory_,project_->site);
  for(const auto &f:fields){
   if(f["id"].toString()=="gedtm30"){
    terrainDem_=ga::TerrainGrid::fromEnvironmentField(f);
+   if(terrainDem_.valid){
+    double lo=1e9;
+    for(const auto &v:terrainDem_.values)if(std::isfinite(v))lo=std::min(lo,double(v));
+    terrainDemBase_=(std::isfinite(lo)&&lo<1e8)?lo:0.0;
+   }
    break;
   }
  }
+ facadeSolarDirty_=true;
+}
+double Viewport::terrainHeightAt(const QPointF &local) const {
+ if(!terrain3d_||!terrainDem_.valid||!project_||camera_.exploded||camera_.mode=="2d")return 0.0;
+ const QPointF ll=ga::geographicPoint(local,project_->site);
+ const double v=terrainDem_.sample(ll.x(),ll.y(),terrainDemBase_);
+ return std::isfinite(v)?std::max(0.0,(v-terrainDemBase_)*1.35):0.0;
+}
+QMatrix4x4 Viewport::modelToMapMatrix(const ga::ImportedModel3D &m) const {
+ const double gz=terrainHeightAt({m.x,m.y});
+ QMatrix4x4 wm=m.worldMatrix(gz);
+ if(!project_)return wm;
+ const QPointF mp=ga::mapPlanePoint({m.x,m.y},project_->site);
+ QMatrix4x4 shift;
+ shift.setToIdentity();
+ shift.translate(float(mp.x()-m.x),float(mp.y()-m.y),0.0f);
+ return shift*wm;
+}
+QPointF Viewport::projectWorld3D(const QPointF &localXY,double z) const {
+ if(!project_)return {};
+ const auto m=matrix();
+ const auto pl=ga::scenePlanePoint(localXY,project_->site,camera_);
+ const auto cl=m*QVector4D(float(pl.x()),float(pl.y()),float(z),1.0f);
+ const float inv=std::abs(cl.w())>1e-4f?1.0f/cl.w():1.0f;
+ return QPointF((cl.x()*inv+1.0)*width()*0.5,(1.0-cl.y()*inv)*height()*0.5);
+}
+namespace {
+struct GizmoSpans{double axisLen,zLen,ringR;};
+GizmoSpans computeGizmoSpans(const ga::ImportedModel3D &mdl,double mpp){
+ const QVector3D sz=mdl.effectiveSizeM();
+ const double footR=std::max(6.0,0.5*std::hypot(double(sz.x()),double(sz.y())));
+ const double axisLen=std::clamp(std::max(footR*1.12,mpp*68.0),12.0,180.0);
+ const double zLen=std::clamp(std::max({double(sz.z())*1.05,axisLen*0.92,mpp*64.0}),12.0,200.0);
+ const double ringR=std::clamp(std::max(footR*1.18,mpp*62.0),12.0,185.0);
+ return {axisLen,zLen,ringR};
+}
+double distToSegment(const QPointF &p,const QPointF &a,const QPointF &b,double *tOut=nullptr){
+ const QPointF ab=b-a;
+ const double l2=ab.x()*ab.x()+ab.y()*ab.y();
+ const double t=l2>1e-4?std::clamp(((p.x()-a.x())*ab.x()+(p.y()-a.y())*ab.y())/l2,0.0,1.0):0.0;
+ if(tOut)*tOut=t;
+ return QLineF(p,a+ab*t).length();
+}
+}
+int Viewport::hitTestModelGizmo(const QPointF &screenPos) const {
+ if(!project_||selectedModel3d_<0||selectedModel3d_>=models3d_.size()||camera_.exploded)return GizmoNone;
+ const auto &mdl=models3d_[selectedModel3d_];
+ if(!mdl.visible||!mdl.valid())return GizmoNone;
+ const double gz=terrainHeightAt({mdl.x,mdl.y});
+ const double baseZ=(camera_.mode=="2d")?0.85:(gz+mdl.z);
+ const double mpp=ga::groundMetresPerPixel(project_->site,sceneCamera(),size(),{width()*0.5,height()*0.5});
+ const auto sp=computeGizmoSpans(mdl,mpp);
+ const QPointF oS=projectWorld3D({mdl.x,mdl.y},baseZ);
+ if(QLineF(screenPos,oS).length()<=13.0)return GizmoXY;
+
+ const QPointF xS=projectWorld3D({mdl.x+sp.axisLen,mdl.y},baseZ);
+ const QPointF yS=projectWorld3D({mdl.x,mdl.y+sp.axisLen},baseZ);
+ const QPointF zS=(camera_.mode!="2d")?projectWorld3D({mdl.x,mdl.y},baseZ+sp.zLen):oS;
+
+ int bestPart=GizmoNone;
+ double bestDist=14.0;
+ auto testAxis=[&](int part,const QPointF &tipS){
+  const double tipD=QLineF(screenPos,tipS).length();
+  if(tipD<=14.0&&tipD<bestDist){bestDist=tipD;bestPart=part;}
+  double t=0.0;
+  const double segD=distToSegment(screenPos,oS,tipS,&t);
+  if(t>=0.14&&segD<=9.5&&segD<bestDist){bestDist=segD;bestPart=part;}
+ };
+ if(camera_.mode!="2d")testAxis(GizmoZ,zS);
+ testAxis(GizmoX,xS);
+ testAxis(GizmoY,yS);
+ if(bestPart!=GizmoNone)return bestPart;
+
+ // 36-segment projected ground Yaw Rotate Ring
+ constexpr int kSegs=36;
+ QPointF prev=projectWorld3D({mdl.x+sp.ringR,mdl.y},baseZ+0.3);
+ double ringBest=10.5;
+ for(int i=1;i<=kSegs;++i){
+  const double ang=double(i)*2.0*M_PI/kSegs;
+  const QPointF cur=projectWorld3D({mdl.x+std::cos(ang)*sp.ringR,mdl.y+std::sin(ang)*sp.ringR},baseZ+0.3);
+  const double d=distToSegment(screenPos,prev,cur);
+  if(d<ringBest)ringBest=d;
+  prev=cur;
+ }
+ if(ringBest<=10.0)return GizmoYaw;
+ return GizmoNone;
 }
 void Viewport::setTerrain3d(bool enabled,const QString &envDirectory){
  if(!envDirectory.isEmpty())envDirectory_=envDirectory;
@@ -443,7 +564,8 @@ void Viewport::cancelPlotDrawing(){
 void Viewport::setCamera(const ga::Camera &c){
  stopCameraAnimation();
  if(c.grid!=camera_.grid)interactionImage_.clear();
- if(c.exploded!=camera_.exploded||c.grid!=camera_.grid||c.separation!=camera_.separation||c.solar.trees3d!=camera_.solar.trees3d)dirty_=true;
+ if(c.exploded!=camera_.exploded||c.grid!=camera_.grid||c.separation!=camera_.separation||c.solar.trees3d!=camera_.solar.trees3d){dirty_=true;facadeSolarDirty_=true;}
+ if(c.solar.dayOfYear!=camera_.solar.dayOfYear)facadeSolarDirty_=true;
  if(!(c.solar==camera_.solar))sunDirty_=true;
  if(c.yaw!=camera_.yaw||c.elevation!=camera_.elevation||c.projection!=camera_.projection||c.mode!=camera_.mode)sortDirty_=true;
  camera_=c;
@@ -591,10 +713,10 @@ void Viewport::initializeGL(){
  // Pass 1: Hardware 2048x2048 Shadow Map Depth Shader (excludes emissive dome/sun triangles where length(normal) < 0.1)
  const char *shVert=R"(#version 150
  in vec3 position;in vec3 normal;
- uniform mat4 lightMatrix;uniform vec2 renderOffset;uniform float worldWidth;
+ uniform mat4 modelMat;uniform mat4 lightMatrix;uniform vec2 renderOffset;uniform float worldWidth;
  void main(){
   if(length(normal)<0.1){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}
-  vec3 scene=position;scene.xy+=renderOffset;
+  vec3 scene=(modelMat*vec4(position,1.0)).xyz;scene.xy+=renderOffset;
   if(scene.x>worldWidth*0.5)scene.x-=worldWidth;
   else if(scene.x<-worldWidth*0.5)scene.x+=worldWidth;
   gl_Position=lightMatrix*vec4(scene,1.0);
@@ -747,19 +869,23 @@ void Viewport::initializeGL(){
  ssaoBlurShader_.addShaderFromSourceCode(QOpenGLShader::Fragment,blurFrag);
  ssaoBlurShader_.link();
 
- // Pass 2: Main Architectural OpenGL 3.3 Sun-Sky + Poisson PCF + Fresnel Water + 3D Foliage + GPU SSAO
+ // Pass 2: Main Architectural OpenGL 3.3 Sun-Sky + Poisson PCF + Fresnel Water + 3D Foliage + GPU SSAO + Facade Solar Hours
  const char *vertex=R"(#version 150
  in vec3 position;in vec3 normal;in vec4 color;in float matType;
+ uniform mat4 modelMat;uniform mat3 normalMat;
  uniform mat4 matrix;uniform mat4 lightMatrix;uniform vec2 renderOffset;uniform float worldWidth;
  out vec4 paint;out vec3 n;out vec4 lightSpacePos;out vec3 worldPos;out float vMat;
  void main(){
-  vec3 scene=position;scene.xy+=renderOffset;
+  vec3 posW=(modelMat*vec4(position,1.0)).xyz;
+  vec3 scene=posW;scene.xy+=renderOffset;
   if(scene.x>worldWidth*0.5)scene.x-=worldWidth;
   else if(scene.x<-worldWidth*0.5)scene.x+=worldWidth;
   gl_Position=matrix*vec4(scene,1.0);
   lightSpacePos=lightMatrix*vec4(scene,1.0);
-  worldPos=position;
-  paint=color;n=normal;vMat=matType;
+  worldPos=posW;
+  paint=color;
+  n=(length(normal)<0.1)?normal:normalize(normalMat*normal);
+  vMat=matType;
  }
  )";
  const char *fragment=R"(#version 150
@@ -767,11 +893,29 @@ void Viewport::initializeGL(){
  uniform vec3 sunDir;uniform vec3 viewDir;
  uniform int sunMode;uniform int hasShadowMap;uniform int goldenHour;
  uniform int pcfQuality;uniform int creaseMode;uniform int useSsao;uniform int skyDomeOn;uniform int darkUi;
+ uniform int facadeSolarMode;uniform int solarSteps;
+ uniform vec3 solarDirs[11];uniform mat4 solarMats[11];
  uniform float sunAlt;uniform float shadowStrength;
  uniform vec2 viewportSize;
  uniform sampler2D shadowMap;
  uniform sampler2D ssaoMap;
+ uniform sampler2DArray solarShadowMap;
  out vec4 fragmentColor;
+
+ vec3 solarHeatRamp(float h){
+  float t=clamp(h/10.0,0.0,1.0);
+  vec3 c0=vec3(0.14,0.19,0.40);
+  vec3 c1=vec3(0.19,0.45,0.85);
+  vec3 c2=vec3(0.11,0.72,0.80);
+  vec3 c3=vec3(0.62,0.84,0.24);
+  vec3 c4=vec3(0.96,0.65,0.12);
+  vec3 c5=vec3(0.86,0.22,0.18);
+  if(t<0.20)return mix(c0,c1,t/0.20);
+  if(t<0.40)return mix(c1,c2,(t-0.20)/0.20);
+  if(t<0.60)return mix(c2,c3,(t-0.40)/0.20);
+  if(t<0.80)return mix(c3,c4,(t-0.60)/0.20);
+  return mix(c4,c5,(t-0.80)/0.20);
+ }
 
  const vec2 kPoisson16[16]=vec2[16](
   vec2(-0.94201624,-0.39906216),vec2(0.94558609,-0.76890725),
@@ -828,7 +972,7 @@ void Viewport::initializeGL(){
   if(length(n)<0.1){fragmentColor=paint;return;}
   vec3 N=normalize(n);
   vec3 L=normalize(sunDir);
-  if(sunMode==0){
+  if(sunMode==0&&facadeSolarMode==0){
    float light=0.72+0.28*max(0.0,dot(N,L));
    fragmentColor=vec4(paint.rgb*light,paint.a);
    return;
@@ -885,11 +1029,46 @@ void Viewport::initializeGL(){
    return;
   }
 
+  // Autodesk Forma-style GPU Direct Solar Hours on 3D Building Facades, Roofs, Massing & Imported .SKP!
+  if(facadeSolarMode==1&&solarSteps>0&&vMat>2.5){
+   float hours=0.0;
+   vec2 stex=vec2(1.0)/max(vec2(textureSize(solarShadowMap,0).xy),vec2(1.0));
+   int nSteps=min(solarSteps,11);
+   for(int i=0;i<nSteps;++i){
+    vec3 sL=normalize(solarDirs[i]);
+    float dS=dot(N,sL);
+    if(dS<=0.04)continue;
+    vec4 ls=solarMats[i]*vec4(worldPos,1.0);
+    vec3 pr=ls.xyz/max(ls.w,0.0001)*0.5+0.5;
+    if(pr.z>0.999||pr.x<0.003||pr.x>0.997||pr.y<0.003||pr.y>0.997){
+     hours+=1.0;
+     continue;
+    }
+    float b=max(0.0008,0.0032*(1.0-dS));
+    float lay=float(i);
+    float vis=0.0;
+    vis+=(pr.z-b<=texture(solarShadowMap,vec3(pr.xy,lay)).r)?1.0:0.0;
+    vis+=(pr.z-b<=texture(solarShadowMap,vec3(pr.xy+vec2(stex.x,0.0),lay)).r)?1.0:0.0;
+    vis+=(pr.z-b<=texture(solarShadowMap,vec3(pr.xy-vec2(stex.x,0.0),lay)).r)?1.0:0.0;
+    vis+=(pr.z-b<=texture(solarShadowMap,vec3(pr.xy+vec2(0.0,stex.y),lay)).r)?1.0:0.0;
+    vis+=(pr.z-b<=texture(solarShadowMap,vec3(pr.xy-vec2(0.0,stex.y),lay)).r)?1.0:0.0;
+    hours+=(vis*0.20)*smoothstep(0.04,0.16,dS);
+   }
+   vec3 hCol=solarHeatRamp(hours);
+   float formShade=0.84+0.16*max(0.0,dot(N,V));
+   // Extra crisp contrast on proposed Massing / imported .SKP models (vMat == 3.0)
+   float propBoost=(vMat>2.5&&vMat<3.5)?1.07:0.95;
+   vec3 outCol=hCol*formShade*crease*mix(0.76,1.0,ssao)*propBoost;
+   fragmentColor=vec4(clamp(outCol,0.0,1.0),paint.a);
+   return;
+  }
+
   vec3 direct=sunColor*(ndotl*lit*(0.90+0.12*(1.0-goldT)));
-  float specPow=(vMat>2.5)?44.0:32.0;
-  float specAmp=(vMat>2.5)?0.24:0.15*step(0.7,N.z);
+  bool isProp=(vMat>2.5&&vMat<3.5);
+  float specPow=isProp?44.0:32.0;
+  float specAmp=isProp?0.24:0.15*step(0.7,N.z);
   float spec=pow(max(0.0,dot(N,H)),specPow)*lit*specAmp;
-  float rim=(vMat>2.5)?pow(1.0-max(0.0,dot(N,V)),3.0)*0.16*lit:0.0;
+  float rim=isProp?pow(1.0-max(0.0,dot(N,V)),3.0)*0.16*lit:0.0;
 
   vec3 col=paint.rgb*(ambient*contactAO+direct)*crease+sunColor*(spec+rim);
   if(skyDomeOn==1){
@@ -908,14 +1087,15 @@ void Viewport::initializeGL(){
   shader_.removeAllShaders();
   const char *v120=R"(#version 120
   attribute vec3 position;attribute vec3 normal;attribute vec4 color;attribute float matType;
+  uniform mat4 modelMat;uniform mat3 normalMat;
   uniform mat4 matrix;uniform vec2 renderOffset;uniform float worldWidth;
   varying vec4 paint;varying vec3 n;
   void main(){
-   vec3 scene=position;scene.xy+=renderOffset;
+   vec3 scene=(modelMat*vec4(position,1.0)).xyz;scene.xy+=renderOffset;
    if(scene.x>worldWidth*0.5)scene.x-=worldWidth;
    else if(scene.x<-worldWidth*0.5)scene.x+=worldWidth;
    gl_Position=matrix*vec4(scene,1.0);
-   paint=color;n=normal;
+   paint=color;n=(length(normal)<0.1)?normal:normalize(normalMat*normal);
   })";
   const char *f120=R"(#version 120
   varying vec4 paint;varying vec3 n;
@@ -988,12 +1168,139 @@ void Viewport::initializeGL(){
  vao_.create();
  sunBuffer_.create();
  sunVao_.create();
+ modelsBuffer_.create();
+ modelsVao_.create();
  planTexBuffer_.create();
  planTexVao_.create();
  quadVao_.create();
  initShadowMap(shadowSize_);
- dirty_=sunDirty_=planDirty_=planCacheDirty_=hanoiPlanTexDirty_=true;
+ dirty_=sunDirty_=modelsUploadDirty_=facadeSolarDirty_=planDirty_=planCacheDirty_=hanoiPlanTexDirty_=true;
  emit graphicsReady(renderer_);
+}
+
+void Viewport::destroySolarArrayFbo(){
+ if(solarArrayTex_){glDeleteTextures(1,&solarArrayTex_);solarArrayTex_=0;}
+ if(solarArrayFbo_){glDeleteFramebuffers(1,&solarArrayFbo_);solarArrayFbo_=0;}
+ solarStepCount_=0;
+}
+
+void Viewport::initSolarArrayFbo(){
+ if(solarArrayFbo_&&solarArrayTex_)return;
+ destroySolarArrayFbo();
+ GLint maxTex=2048;
+ glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxTex);
+ solarArraySize_=std::min(1024,std::max(512,int(maxTex)));
+ glGenFramebuffers(1,&solarArrayFbo_);
+ glGenTextures(1,&solarArrayTex_);
+ glBindTexture(GL_TEXTURE_2D_ARRAY,solarArrayTex_);
+ glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_DEPTH_COMPONENT24,solarArraySize_,solarArraySize_,kSolarSteps,0,GL_DEPTH_COMPONENT,GL_FLOAT,nullptr);
+ glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+ glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+ glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_BORDER);
+ glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_BORDER);
+ const float border[4]={1.f,1.f,1.f,1.f};
+ glTexParameterfv(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_BORDER_COLOR,border);
+ glBindFramebuffer(GL_FRAMEBUFFER,solarArrayFbo_);
+ glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,solarArrayTex_,0,0);
+ const GLenum noneBuf=GL_NONE;
+ glDrawBuffers(1,&noneBuf);
+ glReadBuffer(GL_NONE);
+ const GLenum st=glCheckFramebufferStatus(GL_FRAMEBUFFER);
+ glBindFramebuffer(GL_FRAMEBUFFER,defaultFramebufferObject());
+ glBindTexture(GL_TEXTURE_2D_ARRAY,0);
+ if(st!=GL_FRAMEBUFFER_COMPLETE){
+  destroySolarArrayFbo();
+ }
+}
+
+void Viewport::uploadModels3d(){
+ modelsUploadDirty_=false;
+ modelSpans_.clear();
+ if(!modelsVao_.isCreated()||!modelsBuffer_.isCreated())return;
+ QVector<ga::Vertex> all;
+ int totalVerts=0;
+ for(const auto &m:models3d_)if(m.valid())totalVerts+=m.rawTriangles.size();
+ all.reserve(totalVerts);
+ for(int mi=0;mi<models3d_.size();++mi){
+  const auto &m=models3d_[mi];
+  if(!m.valid())continue;
+  const int first=all.size();
+  const float tr=float(m.tintColor.redF()),tg=float(m.tintColor.greenF()),tb=float(m.tintColor.blueF());
+  for(const auto &src:m.rawTriangles){
+   ga::Vertex v=src;
+   if(m.overrideColor&&v.a>0.95f){
+    v.r=tr;v.g=tg;v.b=tb;v.a=1.0f;v.mat=3.0f;
+   }else{
+    v.mat=(v.a<0.95f)?1.0f:3.0f;
+   }
+   all.append(v);
+  }
+  modelSpans_.append({mi,first,int(all.size())-first});
+ }
+ modelsVao_.bind();
+ modelsBuffer_.bind();
+ if(!all.isEmpty())modelsBuffer_.allocate(all.constData(),int(all.size()*sizeof(ga::Vertex)));
+ else modelsBuffer_.allocate(nullptr,0);
+ shader_.bind();
+ shader_.enableAttributeArray(0);shader_.enableAttributeArray(1);shader_.enableAttributeArray(2);shader_.enableAttributeArray(3);
+ shader_.setAttributeBuffer(0,GL_FLOAT,offsetof(ga::Vertex,x),3,sizeof(ga::Vertex));
+ shader_.setAttributeBuffer(1,GL_FLOAT,offsetof(ga::Vertex,nx),3,sizeof(ga::Vertex));
+ shader_.setAttributeBuffer(2,GL_FLOAT,offsetof(ga::Vertex,r),4,sizeof(ga::Vertex));
+ shader_.setAttributeBuffer(3,GL_FLOAT,offsetof(ga::Vertex,mat),1,sizeof(ga::Vertex));
+ shader_.release();
+ modelsBuffer_.release();
+ modelsVao_.release();
+}
+
+void Viewport::bakeFacadeSolarShadows(float worldW){
+ facadeSolarDirty_=false;
+ solarStepCount_=0;
+ if(!project_||!shadowShader_.isLinked()||(triangleVertices_<=0&&modelSpans_.isEmpty()))return;
+ initSolarArrayFbo();
+ if(!solarArrayFbo_||!solarArrayTex_)return;
+
+ // Sample 11 hourly sun steps (07:00 .. 17:00) on the active day of year at site-centered map coordinates
+ QMatrix4x4 ident;ident.setToIdentity();
+ glBindFramebuffer(GL_FRAMEBUFFER,solarArrayFbo_);
+ glViewport(0,0,solarArraySize_,solarArraySize_);
+ glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);
+ glDisable(GL_BLEND);glDisable(GL_CULL_FACE);
+ glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.8f,3.2f);
+ shadowShader_.bind();
+ shadowShader_.setUniformValue("renderOffset",QVector2D(0.0f,0.0f));
+ shadowShader_.setUniformValue("worldWidth",worldW);
+
+ for(int h=0;h<kSolarSteps;++h){
+  const double hour=7.0+double(h);
+  const auto sp=ga::solarPosition(project_->site.lat,camera_.solar.dayOfYear,hour);
+  if(!sp.aboveHorizon||sp.altitudeDeg<3.5)continue;
+  const int layer=solarStepCount_++;
+  solarStepDirs_[layer]=sp.direction;
+  solarStepMats_[layer]=sunLightMatrix(sp.direction,QPointF(0.0,0.0));
+  glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,solarArrayTex_,0,layer);
+  glClear(GL_DEPTH_BUFFER_BIT);
+  shadowShader_.setUniformValue("lightMatrix",solarStepMats_[layer]);
+  if(triangleVertices_>0){
+   shadowShader_.setUniformValue("modelMat",ident);
+   vao_.bind();
+   glDrawArrays(GL_TRIANGLES,0,triangleVertices_);
+   vao_.release();
+  }
+  if(!modelSpans_.isEmpty()){
+   modelsVao_.bind();
+   for(const auto &spn:modelSpans_){
+    if(spn.modelIndex<0||spn.modelIndex>=models3d_.size())continue;
+    const auto &mdl=models3d_[spn.modelIndex];
+    if(!mdl.visible)continue;
+    shadowShader_.setUniformValue("modelMat",modelToMapMatrix(mdl));
+    glDrawArrays(GL_TRIANGLES,spn.firstVertex,spn.vertexCount);
+   }
+   modelsVao_.release();
+  }
+ }
+ shadowShader_.release();
+ glDisable(GL_POLYGON_OFFSET_FILL);
+ glBindFramebuffer(GL_FRAMEBUFFER,defaultFramebufferObject());
 }
 
 void Viewport::uploadHanoiPlanTexture(){
@@ -1058,7 +1365,8 @@ void Viewport::rebuild(){
  const ga::TerrainGrid *dem=(terrain3d_&&terrainDem_.valid)?&terrainDem_:nullptr;
  const ga::PlotDesign *activePlot=(plot_.active&&massing_.enabled)?&plot_:nullptr;
  const ga::MassingConfig *activeMassing=(plot_.active&&massing_.enabled)?&massing_:nullptr;
- const QVector<ga::ImportedModel3D> *activeModels3d=models3d_.isEmpty()?nullptr:&models3d_;
+ // Imported 3D models live in their own GPU VBO (modelsVao_) with per-model 4x4 matrices for 180Hz zero-lag transform!
+ const QVector<ga::ImportedModel3D> *activeModels3d=nullptr;
  const ga::FuturePlanningOverlay *activePlanning=(planningOverlay_.valid()&&(planningOverlay_.show3DEnvelopes||planningOverlay_.show3DCorridors))?&planningOverlay_:nullptr;
  const bool transparentGround=(basemapMode_=="satellite"&&contextVisible_&&!camera_.exploded);
  mesh_=ga::buildMesh(*project_,layers_,palette_,modelCamera,diagram_,selected_,false,dem,activePlot,activeMassing,activeModels3d,activePlanning,transparentGround);++meshBuilds_;
@@ -1075,7 +1383,7 @@ void Viewport::rebuild(){
   for(int k=0;k<3;++k){const auto &v=mesh_.transparent[i+k];center+=QVector3D(v.x,v.y,v.z)/3;}
   transparentCenters_.append(center);
  }
- dirty_=false;uploadDirty_=sortDirty_=planDirty_=contextViewDirty_=true;
+ dirty_=false;uploadDirty_=sortDirty_=planDirty_=contextViewDirty_=facadeSolarDirty_=true;
 }
 void Viewport::rebuildSunDome(){
  sunDirty_=false;
@@ -1188,14 +1496,25 @@ void Viewport::renderScene3DToTarget(GLuint targetFbo,int pixelW,int pixelH,cons
   if(uploadDirty_)upload();
   if(sortDirty_)sortTransparent();
   if(sunUploadDirty_)uploadSunDome();
+  if(modelsUploadDirty_)uploadModels3d();
 
   const auto offset=ga::scenePlaneFromMapPoint({},project_->site,camera_);
   const float worldW=float(360*111320*std::cos(project_->site.lat*M_PI/180));
+  QMatrix4x4 identMat;identMat.setToIdentity();
+  QMatrix3x3 identNorm;identNorm.setToIdentity();
+
+  if(facadeSolarEnabled_&&!camera_.exploded&&facadeSolarDirty_){
+   bakeFacadeSolarShadows(worldW);
+   glBindFramebuffer(GL_FRAMEBUFFER,targetFbo);
+   glViewport(0,0,pixelW,pixelH);
+  }
+
   QVector3D lightDir(-0.4f,-0.65f,1.0f);
   bool sunActive=false;
   float sunAlt=45.0f;
   QMatrix4x4 lightMat;
   bool useShadowMap=false;
+  const bool hasAny3D=(triangleVertices_>0||(!camera_.exploded&&!modelSpans_.isEmpty()));
 
   if(camera_.solar.enabled&&!camera_.exploded){
    const auto sp=ga::solarPosition(project_->site.lat,camera_.solar.dayOfYear,camera_.solar.hour);
@@ -1204,7 +1523,7 @@ void Viewport::renderScene3DToTarget(GLuint targetFbo,int pixelW,int pixelH,cons
     lightDir=sp.direction;
     sunAlt=float(sp.altitudeDeg);
     lightMat=sunLightMatrix(lightDir,offset);
-    if(shadowFbo_&&shadowTex_&&shadowShader_.isLinked()&&triangleVertices_>0){
+    if(shadowFbo_&&shadowTex_&&shadowShader_.isLinked()&&hasAny3D){
      glBindFramebuffer(GL_FRAMEBUFFER,shadowFbo_);
      glViewport(0,0,shadowSize_,shadowSize_);
      glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);
@@ -1215,9 +1534,23 @@ void Viewport::renderScene3DToTarget(GLuint targetFbo,int pixelW,int pixelH,cons
      shadowShader_.setUniformValue("lightMatrix",lightMat);
      shadowShader_.setUniformValue("renderOffset",QVector2D(offset));
      shadowShader_.setUniformValue("worldWidth",worldW);
-     vao_.bind();
-     glDrawArrays(GL_TRIANGLES,0,triangleVertices_);
-     vao_.release();
+     if(triangleVertices_>0){
+      shadowShader_.setUniformValue("modelMat",identMat);
+      vao_.bind();
+      glDrawArrays(GL_TRIANGLES,0,triangleVertices_);
+      vao_.release();
+     }
+     if(!modelSpans_.isEmpty()){
+      modelsVao_.bind();
+      for(const auto &spn:modelSpans_){
+       if(spn.modelIndex<0||spn.modelIndex>=models3d_.size())continue;
+       const auto &mdl=models3d_[spn.modelIndex];
+       if(!mdl.visible)continue;
+       shadowShader_.setUniformValue("modelMat",modelToMapMatrix(mdl));
+       glDrawArrays(GL_TRIANGLES,spn.firstVertex,spn.vertexCount);
+      }
+      modelsVao_.release();
+     }
      shadowShader_.release();
      glDisable(GL_POLYGON_OFFSET_FILL);
      glBindFramebuffer(GL_FRAMEBUFFER,targetFbo);
@@ -1234,13 +1567,13 @@ void Viewport::renderScene3DToTarget(GLuint targetFbo,int pixelW,int pixelH,cons
 
   // Optional Half-Resolution Multi-Pass GPU SSAO + Bilateral Depth-Aware Blur (Medium/Ultra tiers)
   bool useSsao=false;
-  if(sunActive&&gfxConfig_.ssaoEnabled&&gfxConfig_.ssaoSamples>0&&!camera_.exploded&&
-     shadowShader_.isLinked()&&ssaoShader_.isLinked()&&ssaoBlurShader_.isLinked()&&triangleVertices_>0){
+  if((sunActive||facadeSolarEnabled_)&&gfxConfig_.ssaoEnabled&&gfxConfig_.ssaoSamples>0&&!camera_.exploded&&
+     shadowShader_.isLinked()&&ssaoShader_.isLinked()&&ssaoBlurShader_.isLinked()&&hasAny3D){
    initSsaoBuffers(pixelW/2,pixelH/2);
    bool invOk=false;
    const QMatrix4x4 invCam=camMat.inverted(&invOk);
    if(ssaoReady_&&invOk){
-    // Pass A: Half-res city depth pre-pass
+    // Pass A: Half-res city + imported 3D models depth pre-pass
     glBindFramebuffer(GL_FRAMEBUFFER,ssaoDepthFbo_);
     glViewport(0,0,ssaoW_,ssaoH_);
     glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);
@@ -1250,9 +1583,23 @@ void Viewport::renderScene3DToTarget(GLuint targetFbo,int pixelW,int pixelH,cons
     shadowShader_.setUniformValue("lightMatrix",camMat);
     shadowShader_.setUniformValue("renderOffset",QVector2D(offset));
     shadowShader_.setUniformValue("worldWidth",worldW);
-    vao_.bind();
-    glDrawArrays(GL_TRIANGLES,0,triangleVertices_);
-    vao_.release();
+    if(triangleVertices_>0){
+     shadowShader_.setUniformValue("modelMat",identMat);
+     vao_.bind();
+     glDrawArrays(GL_TRIANGLES,0,triangleVertices_);
+     vao_.release();
+    }
+    if(!modelSpans_.isEmpty()){
+     modelsVao_.bind();
+     for(const auto &spn:modelSpans_){
+      if(spn.modelIndex<0||spn.modelIndex>=models3d_.size())continue;
+      const auto &mdl=models3d_[spn.modelIndex];
+      if(!mdl.visible)continue;
+      shadowShader_.setUniformValue("modelMat",modelToMapMatrix(mdl));
+      glDrawArrays(GL_TRIANGLES,spn.firstVertex,spn.vertexCount);
+     }
+     modelsVao_.release();
+    }
     shadowShader_.release();
 
     // Pass B: World-space metric hemisphere occlusion
@@ -1295,6 +1642,8 @@ void Viewport::renderScene3DToTarget(GLuint targetFbo,int pixelW,int pixelH,cons
   glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDisable(GL_CULL_FACE);glDisable(GL_BLEND);
   glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,transparentBg?GL_TRUE:GL_FALSE);
   shader_.bind();
+  shader_.setUniformValue("modelMat",identMat);
+  shader_.setUniformValue("normalMat",identNorm);
   shader_.setUniformValue("matrix",camMat);
   shader_.setUniformValue("lightMatrix",lightMat);
   shader_.setUniformValue("sunDir",lightDir);
@@ -1312,6 +1661,9 @@ void Viewport::renderScene3DToTarget(GLuint targetFbo,int pixelW,int pixelH,cons
   shader_.setUniformValue("viewportSize",QVector2D(float(pixelW),float(pixelH)));
   shader_.setUniformValue("renderOffset",QVector2D(offset));
   shader_.setUniformValue("worldWidth",worldW);
+  const bool useFacadeSolar=(facadeSolarEnabled_&&!camera_.exploded&&solarStepCount_>0&&solarArrayTex_!=0);
+  shader_.setUniformValue("facadeSolarMode",useFacadeSolar?1:0);
+  shader_.setUniformValue("solarSteps",solarStepCount_);
   if(useShadowMap){
    glActiveTexture(GL_TEXTURE1);
    glBindTexture(GL_TEXTURE_2D,shadowTex_);
@@ -1322,6 +1674,13 @@ void Viewport::renderScene3DToTarget(GLuint targetFbo,int pixelW,int pixelH,cons
    glBindTexture(GL_TEXTURE_2D,ssaoBlurTex_);
    shader_.setUniformValue("ssaoMap",2);
   }
+  if(useFacadeSolar){
+   shader_.setUniformValueArray("solarDirs",solarStepDirs_,kSolarSteps);
+   shader_.setUniformValueArray("solarMats",solarStepMats_,kSolarSteps);
+   glActiveTexture(GL_TEXTURE3);
+   glBindTexture(GL_TEXTURE_2D_ARRAY,solarArrayTex_);
+   shader_.setUniformValue("solarShadowMap",3);
+  }
   // Draw static city geometry
   vao_.bind();
   glDrawArrays(GL_TRIANGLES,0,triangleVertices_);
@@ -1330,6 +1689,24 @@ void Viewport::renderScene3DToTarget(GLuint targetFbo,int pixelW,int pixelH,cons
   else glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);
   glDrawArrays(GL_LINES,triangleVertices_,lineVertices_);
   vao_.release();
+
+  // Draw GPU-instanced Imported 3D Models (.skp/.dae/.obj/.glb/.stl) via per-model 4x4 matrix (0 rebuild lag, full 4096px shadow + SSAO + Solar Hours!)
+  if(!camera_.exploded&&!modelSpans_.isEmpty()){
+   glDisable(GL_BLEND);
+   modelsVao_.bind();
+   for(const auto &spn:modelSpans_){
+    if(spn.modelIndex<0||spn.modelIndex>=models3d_.size())continue;
+    const auto &mdl=models3d_[spn.modelIndex];
+    if(!mdl.visible)continue;
+    const QMatrix4x4 mm=modelToMapMatrix(mdl);
+    shader_.setUniformValue("modelMat",mm);
+    shader_.setUniformValue("normalMat",mm.normalMatrix());
+    glDrawArrays(GL_TRIANGLES,spn.firstVertex,spn.vertexCount);
+   }
+   modelsVao_.release();
+   shader_.setUniformValue("modelMat",identMat);
+   shader_.setUniformValue("normalMat",identNorm);
+  }
 
   // Drape Hanoi Land-Use Planning Tiles (quyhoach.hanoi.vn) directly on 3D ground plane under 3D buildings with live shadows!
   if(hanoiPlanEnabled_&&hanoiComposite_.valid()&&!camera_.exploded&&planTexShader_.isLinked()){
@@ -1395,6 +1772,7 @@ void Viewport::renderScene3DToTarget(GLuint targetFbo,int pixelW,int pixelH,cons
   glDisable(GL_BLEND);
   glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
   shader_.release();
+  if(useFacadeSolar){glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D_ARRAY,0);}
   if(useSsao){glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,0);}
   if(useShadowMap){glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,0);}
   glActiveTexture(GL_TEXTURE0);
@@ -1944,17 +2322,124 @@ void Viewport::drawOverlay(QPainter &p){
    if(!mdl.visible||!mdl.valid())continue;
    const bool isSel=(mi==selectedModel3d_);
    if(camera_.mode!="2d"&&!isSel&&!placingModel3d_)continue;
+   const double gz=terrainHeightAt({mdl.x,mdl.y});
+   const double baseZ=(camera_.mode=="2d")?0.85:(gz+mdl.z);
    const QPolygonF fp=mdl.worldFootprint2D();
    QPolygonF fpS;
-   for(const auto &v:fp)fpS.append(worldToScreen(v,0.85));
+   for(const auto &v:fp)fpS.append(worldToScreen(v,baseZ+0.15));
    const QColor col=mdl.overrideColor?mdl.tintColor:QColor("#d97706");
-   QColor fill=col;fill.setAlpha(camera_.mode=="2d"?(isSel?115:82):36);
-   p.setPen(QPen(isSel?QColor("#f59e0b"):col.darker(120),isSel?2.2:1.5,isSel?Qt::SolidLine:Qt::DashLine));
+   QColor fill=col;fill.setAlpha(camera_.mode=="2d"?(isSel?115:82):28);
+   p.setPen(QPen(isSel?QColor("#f59e0b"):col.darker(120),isSel?2.0:1.4,isSel?Qt::SolidLine:Qt::DashLine));
    p.setBrush(fill);
    if(fpS.size()>=3)p.drawPolygon(fpS);
-   const QPointF cenS=worldToScreen({mdl.x,mdl.y},camera_.mode=="2d"?1.0:double(mdl.z+mdl.effectiveSizeM().z()+2.0));
+   const QVector3D sz=mdl.effectiveSizeM();
+   const bool showGizmo=(isSel&&!camera_.exploded&&!drawingPlot_&&!measuring_);
+   const double mpp=showGizmo?ga::groundMetresPerPixel(project_->site,sceneCamera(),size(),{width()*0.5,height()*0.5}):1.0;
+   const auto sp=showGizmo?computeGizmoSpans(mdl,mpp):GizmoSpans{16.0,16.0,16.0};
+   const QPointF oS=worldToScreen({mdl.x,mdl.y},baseZ);
+   const QPointF xS=showGizmo?worldToScreen({mdl.x+sp.axisLen,mdl.y},baseZ):oS;
+   const QPointF yS=showGizmo?worldToScreen({mdl.x,mdl.y+sp.axisLen},baseZ):oS;
+   const QPointF zS=showGizmo?worldToScreen({mdl.x,mdl.y},baseZ+sp.zLen):oS;
+
+   // Interactive 3D XYZ Move & 360° Yaw Rotate Gizmo on the selected imported model!
+   if(showGizmo){
+    const int activePart=(dragGizmoPart_!=GizmoNone)?dragGizmoPart_:hoverGizmoPart_;
+
+    // 1. 360° Ground Yaw Rotate Ring (48 smooth projected segments + heading tick)
+    QPolygonF ringS;
+    constexpr int kRingSegs=48;
+    ringS.reserve(kRingSegs+1);
+    for(int i=0;i<=kRingSegs;++i){
+     const double ang=double(i)*2.0*M_PI/kRingSegs;
+     ringS.append(worldToScreen({mdl.x+std::cos(ang)*sp.ringR,mdl.y+std::sin(ang)*sp.ringR},baseZ+0.3));
+    }
+    const bool yawHi=(activePart==GizmoYaw);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(QColor(0,0,0,135),yawHi?5.6:4.2));
+    p.drawPolyline(ringS);
+    p.setPen(QPen(yawHi?QColor("#fde047"):QColor(245,158,11,220),yawHi?3.2:2.0,Qt::SolidLine,Qt::RoundCap));
+    p.drawPolyline(ringS);
+    // Heading indicator dot & tick along model's current yawDeg
+    const double yawRad=mdl.yawDeg*M_PI/180.0;
+    const QPointF yawIn=worldToScreen({mdl.x+std::cos(yawRad)*(sp.ringR*0.86),mdl.y+std::sin(yawRad)*(sp.ringR*0.86)},baseZ+0.3);
+    const QPointF yawOut=worldToScreen({mdl.x+std::cos(yawRad)*(sp.ringR*1.08),mdl.y+std::sin(yawRad)*(sp.ringR*1.08)},baseZ+0.3);
+    p.setPen(QPen(QColor(0,0,0,150),4.5,Qt::SolidLine,Qt::RoundCap));
+    p.drawLine(yawIn,yawOut);
+    p.setPen(QPen(yawHi?QColor("#fef08a"):QColor("#f59e0b"),2.5,Qt::SolidLine,Qt::RoundCap));
+    p.drawLine(yawIn,yawOut);
+    p.setPen(QPen(QColor("#18181b"),1.5));
+    p.setBrush(yawHi?QColor("#fef08a"):QColor("#f59e0b"));
+    p.drawEllipse(yawOut,yawHi?5.5:4.2,yawHi?5.5:4.2);
+
+    // 2. X (Red), Y (Green), Z (Blue) Move Arrows with crisp dark halo + arrowheads + axis badges
+    auto drawAxis=[&](const QPointF &tipS,const QColor &baseCol,const QColor &hiCol,const char *label,bool hi){
+     const QPointF d=tipS-oS;
+     const double len=std::hypot(d.x(),d.y());
+     if(len<6.0)return;
+     const QPointF u=d/len;
+     const QPointF perp(-u.y(),u.x());
+     const QColor c=hi?hiCol:baseCol;
+     p.setPen(QPen(QColor(0,0,0,155),hi?6.0:4.6,Qt::SolidLine,Qt::RoundCap));
+     p.drawLine(oS,tipS);
+     p.setPen(QPen(c,hi?3.4:2.4,Qt::SolidLine,Qt::RoundCap));
+     p.drawLine(oS,tipS);
+     // Filled arrowhead triangle
+     const double ah=hi?12.0:10.0,aw=hi?5.5:4.5;
+     const QPolygonF arrow{tipS+u*2.5,tipS-u*ah+perp*aw,tipS-u*ah-perp*aw};
+     p.setPen(QPen(QColor(0,0,0,165),1.2));
+     p.setBrush(c);
+     p.drawPolygon(arrow);
+     // Crisp axis letter badge right beyond tip
+     const QPointF lblPos=tipS+u*14.0;
+     const QRectF lr(lblPos.x()-9.0,lblPos.y()-9.0,18.0,18.0);
+     p.setPen(QPen(c,1.3));
+     p.setBrush(QColor(18,18,20,235));
+     p.drawEllipse(lr);
+     p.setFont(QFont("Segoe UI",7.8,QFont::Bold));
+     p.setPen(hi?Qt::white:c.lighter(130));
+     p.drawText(lr,Qt::AlignCenter,QString::fromLatin1(label));
+    };
+    drawAxis(xS,QColor("#ef4444"),QColor("#f87171"),"X",activePart==GizmoX);
+    drawAxis(yS,QColor("#22c55e"),QColor("#4ade80"),"Y",activePart==GizmoY);
+    if(camera_.mode!="2d")drawAxis(zS,QColor("#3b82f6"),QColor("#60a5fa"),"Z",activePart==GizmoZ);
+
+    // 3. Center XY Ground Move Handle
+    const bool xyHi=(activePart==GizmoXY);
+    p.setPen(QPen(QColor(0,0,0,175),2.4));
+    p.setBrush(xyHi?QColor("#fde047"):QColor("#f59e0b"));
+    p.drawEllipse(oS,xyHi?8.5:6.8,xyHi?8.5:6.8);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor("#18181b"));
+    p.drawEllipse(oS,2.5,2.5);
+
+    // 4. Live Transform Telemetry Pill when dragging or hovering a gizmo handle
+    if(draggingModel3d_||activePart!=GizmoNone){
+     QString gTxt;
+     if(activePart==GizmoYaw){
+      gTxt=tr("Xoay: ","Yaw: ")+QString::number(mdl.yawDeg,'f',1)+QString::fromUtf8("°  ·  ")+tr("Giữ Shift bắt 15°","Hold Shift for 15° snap");
+     }else if(activePart==GizmoZ){
+      gTxt=tr("Cao độ Z: ","Elevation Z: ")+QString::number(mdl.z,'f',2)+" m"+(std::abs(mdl.z)<0.02?tr(" (Bám địa hình)"," (On terrain)"):"")
+           +tr("  ·  Phím G bám đất","  ·  Press G to snap ground");
+     }else{
+      gTxt=QString("X %1 m · Y %2 m · Z %3 m").arg(mdl.x,0,'f',1).arg(mdl.y,0,'f',1).arg(mdl.z,0,'f',1)
+           +(terrain3d_?tr(" · Bám địa hình"," · Terrain-snapped"):"");
+     }
+     p.setFont(QFont("Segoe UI",7.9,QFont::DemiBold));
+     const int gw=p.fontMetrics().horizontalAdvance(gTxt)+20;
+     const double gx=std::clamp(oS.x()-gw*0.5,14.0,std::max(14.0,width()-gw-14.0));
+     const double gy=std::clamp(oS.y()+22.0,50.0,std::max(50.0,height()-112.0));
+     const QRectF gPill(gx,gy,gw,23);
+     p.setPen(QPen(QColor("#f59e0b"),1.1));
+     p.setBrush(QColor(18,18,20,236));
+     p.drawRoundedRect(gPill,11,11);
+     p.setPen(QColor("#fef3c7"));
+     p.drawText(gPill,Qt::AlignCenter,gTxt);
+    }
+   }
+   // Model name & dimensions pill floating cleanly ABOVE the Blue Z axis tip (zero overlap!)
    if(isSel||camera_.mode=="2d"){
-    const QVector3D sz=mdl.effectiveSizeM();
+    QPointF cenS=worldToScreen({mdl.x,mdl.y},camera_.mode=="2d"?1.0:double(baseZ+sz.z()+3.0));
+    if(showGizmo&&camera_.mode!="2d")cenS.setY(std::max(54.0,std::min(cenS.y(),zS.y()-36.0)));
     const QString badge=QString("%1 · %2×%3×%4 m").arg(mdl.name.left(18)).arg(sz.x(),0,'f',0).arg(sz.y(),0,'f',0).arg(sz.z(),0,'f',0);
     p.setFont(QFont("Segoe UI",7.8,QFont::DemiBold));
     const int bw=p.fontMetrics().horizontalAdvance(badge)+16;
@@ -2189,6 +2674,9 @@ void Viewport::drawOverlay(QPainter &p){
    const int hh=int(std::floor(camera_.solar.hour)),mm=int(qRound((camera_.solar.hour-hh)*60.0));
    topText+=QString::fromUtf8("  ·  ☀ %1:%2  (%3° · PCF %4px)").arg(hh,2,10,QChar('0')).arg(mm,2,10,QChar('0')).arg(sp.altitudeDeg,0,'f',1).arg(shadowSize_);
   }
+  if(project_&&camera_.mode!="2d"&&!camera_.exploded&&facadeSolarEnabled_){
+   topText+=tr("  ·  Giờ nắng mặt đứng (07–17h)","  ·  Facade Solar Hours (07–17h)");
+  }
   p.save();
   p.setFont(QFont("Segoe UI",8.2,QFont::DemiBold));
   const int pillW=p.fontMetrics().horizontalAdvance(topText)+32;
@@ -2196,7 +2684,7 @@ void Viewport::drawOverlay(QPainter &p){
   p.setPen(Qt::NoPen);p.setBrush(dark?QColor(0,0,0,75):QColor(26,25,24,20));p.drawRoundedRect(topPill.translated(0,2),14,14);
   p.setPen(QPen(glassBorder,1.0));p.setBrush(glassFill);p.drawRoundedRect(topPill,14,14);
   // Live indicator dot
-  const QColor dotCol=camera_.solar.enabled?QColor("#f59e0b"):(camera_.mode=="2d"?QColor("#16a34a"):accentCol);
+  const QColor dotCol=facadeSolarEnabled_?QColor("#ef4444"):(camera_.solar.enabled?QColor("#f59e0b"):(camera_.mode=="2d"?QColor("#16a34a"):accentCol));
   p.setPen(Qt::NoPen);p.setBrush(dotCol);p.drawEllipse(QPointF(topPill.left()+13,topPill.center().y()),3.5,3.5);
   p.setPen(ink);p.drawText(topPill.adjusted(22,0,-10,0),Qt::AlignVCenter|Qt::AlignLeft,topText);
   p.restore();
@@ -2311,6 +2799,58 @@ void Viewport::drawOverlay(QPainter &p){
    ga::drawBasemapCornerSwitcher(p,thumbR,basemapMode_=="satellite",basemapThumbHovered_,darkUi_,english_);
   }
 
+  // Facade Direct Solar Hours Legend Card (Autodesk Forma-style Beta) above corner switcher
+  if(facadeSolarEnabled_&&camera_.mode!="2d"&&!camera_.exploded&&!drawingPlot_&&width()>=460&&height()>=260){
+   p.save();
+   const double lgW=246.0,lgH=78.0;
+   const double lgY=(showCornerThumb?(thumbR.top()-lgH-10.0):(height()-lgH-16.0));
+   const QRectF lgRect(16.0,std::max(52.0,lgY),lgW,lgH);
+   p.setPen(Qt::NoPen);
+   p.setBrush(dark?QColor(0,0,0,92):QColor(26,25,24,24));
+   p.drawRoundedRect(lgRect.translated(0,2.5),12,12);
+   p.setPen(QPen(glassBorder,1.0));
+   p.setBrush(glassFill);
+   p.drawRoundedRect(lgRect,12,12);
+
+   const int doy=camera_.solar.dayOfYear;
+   const QString seasonTag=(doy>=150&&doy<=200)?tr("Hạ chí (21/06)","Summer (Jun 21)"):
+                           (doy>=340||doy<=20)?tr("Đông chí (21/12)","Winter (Dec 21)"):
+                           (doy>=240&&doy<=290)?tr("Thu phân (22/09)","Autumn (Sep 22)"):
+                           tr("Xuân phân (21/03)","Spring (Mar 21)");
+   p.setFont(QFont("Segoe UI",8.1,QFont::DemiBold));
+   p.setPen(ink);
+   p.drawText(lgRect.adjusted(12,8,-12,-48),Qt::AlignLeft|Qt::AlignVCenter,
+              tr("Giờ nắng mặt đứng (Thử nghiệm)","Facade Solar Hours (Beta)"));
+   p.setFont(QFont("Segoe UI",7.3,QFont::Medium));
+   p.setPen(muted);
+   p.drawText(lgRect.adjusted(12,24,-12,-36),Qt::AlignLeft|Qt::AlignVCenter,
+              seasonTag+QString::fromUtf8(" · 07:00–17:00"));
+
+   const QRectF barRect(lgRect.left()+12.0,lgRect.top()+44.0,lgRect.width()-24.0,11.0);
+   QLinearGradient grad(barRect.left(),0,barRect.right(),0);
+   grad.setColorAt(0.00,QColor(36,48,102));
+   grad.setColorAt(0.20,QColor(48,115,217));
+   grad.setColorAt(0.40,QColor(28,184,204));
+   grad.setColorAt(0.60,QColor(158,214,61));
+   grad.setColorAt(0.80,QColor(245,166,31));
+   grad.setColorAt(1.00,QColor(219,56,46));
+   p.setPen(QPen(dark?QColor(255,255,255,36):QColor(0,0,0,28),0.8));
+   p.setBrush(grad);
+   p.drawRoundedRect(barRect,4,4);
+
+   p.setFont(QFont("Segoe UI",7.1,QFont::DemiBold));
+   p.setPen(muted);
+   const char *ticks[6]={"0h","2h","4h","6h","8h","10h+"};
+   for(int ti=0;ti<6;++ti){
+    const double frac=double(ti)/5.0;
+    const double tx=barRect.left()+barRect.width()*frac;
+    const int align=(ti==0)?Qt::AlignLeft:(ti==5?Qt::AlignRight:Qt::AlignHCenter);
+    const QRectF trRect(ti==0?tx:(ti==5?tx-32.0:tx-16.0),barRect.bottom()+3.0,32.0,14.0);
+    p.drawText(trRect,align|Qt::AlignVCenter,QString::fromLatin1(ticks[ti]));
+   }
+   p.restore();
+  }
+
   // Bottom-left compact site telemetry pill (shifted right of corner switcher, clamped so it never touches center dock)
   const QString footFull=locale.toString(s.buildings)+tr(" công trình · "," buildings · ")+locale.toString(s.knownHeights)+tr(" có chiều cao"," with heights");
   const QString footShort=locale.toString(s.buildings)+tr(" công trình"," buildings");
@@ -2339,7 +2879,7 @@ QRectF Viewport::basemapThumbRect() const {
 }
 
 QRectF Viewport::dockPillRect() const {
- const double dockW=576.0,dockH=36.0;
+ const double dockW=584.0,dockH=36.0;
  return QRectF((width()-dockW)*0.5,height()-dockH-14.0,dockW,dockH);
 }
 
@@ -2364,8 +2904,8 @@ QVector<Viewport::DockItem> Viewport::dockItems() const {
   {"explode",48,tr("Tách","Explode"),tr("Tách tầng 3D mượt","Smooth 3D exploded stack"),camera_.exploded,true,2},
   {"grid",42,tr("Lưới","Grid"),tr("Lưới tọa độ 100 m","100 m coordinate grid"),camera_.grid,false,2},
   {"measure",52,tr("Thước","Ruler"),tr("Đo khoảng cách & diện tích (M)","Measure distance & area (M)"),measuring_,true,2},
-  {"section",56,tr("Cắt A-A'","Cut A-A'"),tr("Kéo mặt cắt trực tiếp A–A'","Interactive Live Section A–A'"),sectionCutActive_,true,2},
-  {"hanoi-qh",52,(hanoiPlanLayer_=="halong_cvdd"||(project_&&ga::isLikelyInHaLongArea(project_->site.lat,project_->site.lon)))?tr("QH HL","HL Plan"):tr("QH HN","HN Plan"),(hanoiPlanLayer_=="halong_cvdd"||(project_&&ga::isLikelyInHaLongArea(project_->site.lat,project_->site.lon)))?tr("Bật/tắt Quy hoạch Hạ Long · CV Đại Dương & Cảng tàu QT (2025)","Toggle Ha Long Ocean Park & Cruise Port Plan (2025)"):tr("Bật/tắt Quy hoạch sử dụng đất Hà Nội (quyhoach.hanoi.vn)","Toggle Hanoi Land-Use Planning Layer (quyhoach.hanoi.vn)"),hanoiPlanEnabled_,true,2},
+  {"section",56,tr("Cắt A-A'","Cut A-A'"),tr("Kéo mặt cắt địa hình A–A'","Interactive Live Section A–A'"),sectionCutActive_,true,2},
+  {"hanoi-qh",60,ga::planningShortBadge(hanoiPlanEnabled_?hanoiPlanLayer_:QString(),project_?project_->site.lat:21.0288,project_?project_->site.lon:105.8525,english_),tr("Bật/tắt Phủ lớp Quy hoạch (Hà Nội · TP.HCM · Đà Nẵng · Hạ Long)","Toggle Land-Use Planning Overlay (Hanoi · HCMC · Da Nang · Ha Long)"),hanoiPlanEnabled_,true,2},
   {"sun",64,tr("☀ Nắng","☀ Sun"),QString::fromUtf8(english_?"GPU PCF Soft Shadows (%1px)":"Bóng đổ GPU PCF (%1px)").arg(shadowSize_),camera_.solar.enabled,true,0},
  };
  QVector<DockItem> out;
@@ -2507,7 +3047,7 @@ void Viewport::mousePressEvent(QMouseEvent *e){
    return;
   }
  }
- // Direct 3D Imported Model Placement / Alt+Drag Move
+ // Direct 3D Imported Model Gizmo (XYZ Move + 360° Yaw Rotate) / Placement / Alt+Drag Move (ZERO city rebuild lag!)
  if(e->button()==Qt::LeftButton&&project_&&!models3d_.isEmpty()&&!drawingPlot_&&!measuring_){
   const QPointF pt=groundPoint(e->position());
   if(placingModel3d_&&selectedModel3d_>=0&&selectedModel3d_<models3d_.size()){
@@ -2515,10 +3055,35 @@ void Viewport::mousePressEvent(QMouseEvent *e){
    auto &mdl=models3d_[selectedModel3d_];
    mdl.x=pt.x();mdl.y=pt.y();
    draggingModel3d_=true;
+   dragGizmoPart_=GizmoXY;
    dragModelStartLocal_=pt;
    dragModelStartXY_={mdl.x,mdl.y};
-   dirty_=true;
+   dragModelStartZ_=mdl.z;
+   dragModelStartYaw_=mdl.yawDeg;
+   dragStartScreenPos_=e->position();
+   facadeSolarDirty_=true;
    emit model3dMoved(selectedModel3d_,mdl.x,mdl.y);
+   emit model3dTransformed(selectedModel3d_,mdl.x,mdl.y,mdl.z,mdl.yawDeg);
+   update();
+   e->accept();
+   return;
+  }
+  const int gPart=hitTestModelGizmo(e->position());
+  if(gPart!=GizmoNone&&selectedModel3d_>=0&&selectedModel3d_<models3d_.size()){
+   stopCameraAnimation();
+   const auto &mdl=models3d_[selectedModel3d_];
+   draggingModel3d_=true;
+   dragGizmoPart_=gPart;
+   dragModelStartLocal_=pt;
+   dragModelStartXY_={mdl.x,mdl.y};
+   dragModelStartZ_=mdl.z;
+   dragModelStartYaw_=mdl.yawDeg;
+   dragStartScreenPos_=e->position();
+   const double gz=terrainHeightAt({mdl.x,mdl.y});
+   const double baseZ=(camera_.mode=="2d")?0.85:(gz+mdl.z);
+   const QPointF oS=projectWorld3D({mdl.x,mdl.y},baseZ);
+   dragStartScreenAngle_=std::atan2(e->position().y()-oS.y(),e->position().x()-oS.x());
+   setCursor(gPart==GizmoYaw?Qt::ClosedHandCursor:Qt::SizeAllCursor);
    update();
    e->accept();
    return;
@@ -2530,9 +3095,14 @@ void Viewport::mousePressEvent(QMouseEvent *e){
      stopCameraAnimation();
      selectedModel3d_=mi;
      draggingModel3d_=true;
+     dragGizmoPart_=GizmoXY;
      dragModelStartLocal_=pt;
      dragModelStartXY_={models3d_[mi].x,models3d_[mi].y};
+     dragModelStartZ_=models3d_[mi].z;
+     dragModelStartYaw_=models3d_[mi].yawDeg;
+     dragStartScreenPos_=e->position();
      setCursor(Qt::SizeAllCursor);
+     update();
      e->accept();
      return;
     }
@@ -2631,13 +3201,60 @@ void Viewport::mouseMoveEvent(QMouseEvent *e){
   e->accept();
   return;
  }
- if(draggingModel3d_&&(e->buttons()&Qt::LeftButton)&&selectedModel3d_>=0&&selectedModel3d_<models3d_.size()){
-  const QPointF delta=point-dragModelStartLocal_;
+ if(draggingModel3d_&&(e->buttons()&Qt::LeftButton)&&project_&&selectedModel3d_>=0&&selectedModel3d_<models3d_.size()){
   auto &mdl=models3d_[selectedModel3d_];
-  mdl.x=dragModelStartXY_.x()+delta.x();
-  mdl.y=dragModelStartXY_.y()+delta.y();
-  dirty_=true;
+  const double mpp=ga::groundMetresPerPixel(project_->site,sceneCamera(),size(),{width()*0.5,height()*0.5});
+  const auto sp=computeGizmoSpans(mdl,mpp);
+  const double startGz=terrainHeightAt(dragModelStartXY_);
+  const double startBaseZ=(camera_.mode=="2d")?0.85:(startGz+dragModelStartZ_);
+  const QPointF oS=projectWorld3D(dragModelStartXY_,startBaseZ);
+  if(dragGizmoPart_==GizmoX){
+   const QPointF xS=projectWorld3D({dragModelStartXY_.x()+sp.axisLen,dragModelStartXY_.y()},startBaseZ);
+   const QPointF axisVec=xS-oS;
+   const double len2=axisVec.x()*axisVec.x()+axisVec.y()*axisVec.y();
+   if(len2>4.0){
+    const QPointF ds=e->position()-dragStartScreenPos_;
+    const double frac=(ds.x()*axisVec.x()+ds.y()*axisVec.y())/len2;
+    mdl.x=dragModelStartXY_.x()+frac*sp.axisLen;
+   }
+  }else if(dragGizmoPart_==GizmoY){
+   const QPointF yS=projectWorld3D({dragModelStartXY_.x(),dragModelStartXY_.y()+sp.axisLen},startBaseZ);
+   const QPointF axisVec=yS-oS;
+   const double len2=axisVec.x()*axisVec.x()+axisVec.y()*axisVec.y();
+   if(len2>4.0){
+    const QPointF ds=e->position()-dragStartScreenPos_;
+    const double frac=(ds.x()*axisVec.x()+ds.y()*axisVec.y())/len2;
+    mdl.y=dragModelStartXY_.y()+frac*sp.axisLen;
+   }
+  }else if(dragGizmoPart_==GizmoZ){
+   const QPointF zS=projectWorld3D(dragModelStartXY_,startBaseZ+sp.zLen);
+   const QPointF axisVec=zS-oS;
+   const double len2=axisVec.x()*axisVec.x()+axisVec.y()*axisVec.y();
+   if(len2>4.0){
+    const QPointF ds=e->position()-dragStartScreenPos_;
+    const double frac=(ds.x()*axisVec.x()+ds.y()*axisVec.y())/len2;
+    double nz=std::clamp(dragModelStartZ_+frac*sp.zLen,-100.0,500.0);
+    if(std::abs(nz)<0.35&&!(e->modifiers()&Qt::ControlModifier))nz=0.0;
+    mdl.z=nz;
+   }
+  }else if(dragGizmoPart_==GizmoYaw){
+   const double curAng=std::atan2(e->position().y()-oS.y(),e->position().x()-oS.x());
+   double dRad=curAng-dragStartScreenAngle_;
+   while(dRad>M_PI)dRad-=2.0*M_PI;
+   while(dRad<-M_PI)dRad+=2.0*M_PI;
+   double yaw=dragModelStartYaw_-dRad*180.0/M_PI;
+   if(e->modifiers()&Qt::ShiftModifier)yaw=std::round(yaw/15.0)*15.0;
+   yaw=std::remainder(yaw,360.0);
+   if(std::abs(yaw)<0.05)yaw=0.0;
+   mdl.yawDeg=yaw;
+  }else{
+   const QPointF delta=point-dragModelStartLocal_;
+   mdl.x=dragModelStartXY_.x()+delta.x();
+   mdl.y=dragModelStartXY_.y()+delta.y();
+  }
+  facadeSolarDirty_=true;
   emit model3dMoved(selectedModel3d_,mdl.x,mdl.y);
+  emit model3dTransformed(selectedModel3d_,mdl.x,mdl.y,mdl.z,mdl.yawDeg);
   update();
   e->accept();
   return;
@@ -2690,16 +3307,18 @@ void Viewport::mouseMoveEvent(QMouseEvent *e){
   e->accept();
   return;
  }
- // Interactive HUD hover, Plot vertex handle hover & live building inspector
+ // Interactive HUD hover, 3D Model Gizmo hover, Plot vertex handle hover & live building inspector
  const bool prevComp=compassHovered_;
  const bool prevThumb=basemapThumbHovered_;
  const QString prevDock=hoveredDockId_;
  const int prevHover=hoveredFeature_;
  const int prevPv=hoveredPlotVertex_;
+ const int prevGizmo=hoverGizmoPart_;
  compassHovered_=compassRect().contains(e->position());
  basemapThumbHovered_=(!compassHovered_&&project_&&!drawingPlot_&&width()>=480&&height()>=260&&basemapThumbRect().contains(e->position()));
  hoveredDockId_.clear();
  hoveredPlotVertex_=-1;
+ hoverGizmoPart_=GizmoNone;
  if(!compassHovered_&&!basemapThumbHovered_&&hudDockVisible_&&project_&&width()>=540&&dockPillRect().contains(e->position())){
   for(const auto &it:dockItems())if(it.rect.contains(e->position())){hoveredDockId_=it.id;break;}
  }
@@ -2708,62 +3327,71 @@ void Viewport::mouseMoveEvent(QMouseEvent *e){
   hoveredFeature_=-1;
   setCursor(Qt::PointingHandCursor);
  }else{
-  if(project_&&plot_.active&&isVisible()){
-   const QPolygonF polyW=plot_.polygon();
-   const auto m=matrix();
-   for(int vi=0;vi<polyW.size();++vi){
-    const auto pl=ga::scenePlanePoint(polyW[vi],project_->site,camera_);
-    const auto cl=m*QVector4D(float(pl.x()),float(pl.y()),0.8f,1.0f);
-    if(cl.w()>0.001f){
-     const QPointF s((cl.x()/cl.w()+1.0)*width()*0.5,(1.0-cl.y()/cl.w())*height()*0.5);
-     if(QLineF(e->position(),s).length()<=11.0){hoveredPlotVertex_=vi;break;}
-    }
-   }
+  if(project_&&!models3d_.isEmpty()&&isVisible()){
+   hoverGizmoPart_=hitTestModelGizmo(e->position());
   }
-  if(hoveredPlotVertex_>=0){
+  if(hoverGizmoPart_!=GizmoNone){
    hoveredFeature_=-1;
    hoverSectionPart_=0;
-   setCursor(Qt::SizeAllCursor);
+   setCursor(hoverGizmoPart_==GizmoYaw?Qt::OpenHandCursor:Qt::SizeAllCursor);
   }else{
-   const int prevSec=hoverSectionPart_;
-   hoverSectionPart_=0;
-   if(project_&&sectionCutActive_&&isVisible()){
+   if(project_&&plot_.active&&isVisible()){
+    const QPolygonF polyW=plot_.polygon();
     const auto m=matrix();
-    auto toScreen=[&](const QPointF &local){
-     const auto pl=ga::scenePlanePoint(local,project_->site,camera_);
-     const auto cl=m*QVector4D(float(pl.x()),float(pl.y()),1.2f,1.0f);
-     const float inv=cl.w()>0.001f?1.0f/cl.w():1.0f;
-     return QPointF((cl.x()*inv+1.0)*width()*0.5,(1.0-cl.y()*inv)*height()*0.5);
-    };
-    const QPointF sA=toScreen(sectionA_),sB=toScreen(sectionB_);
-    if(QLineF(e->position(),sA).length()<=15.0)hoverSectionPart_=1;
-    else if(QLineF(e->position(),sB).length()<=15.0)hoverSectionPart_=2;
-    else{
-     const QPointF ab=sB-sA;const double l2=ab.x()*ab.x()+ab.y()*ab.y();
-     if(l2>16.0){
-      const double t=std::clamp(((e->position().x()-sA.x())*ab.x()+(e->position().y()-sA.y())*ab.y())/l2,0.0,1.0);
-      if(QLineF(e->position(),sA+ab*t).length()<=10.0)hoverSectionPart_=3;
+    for(int vi=0;vi<polyW.size();++vi){
+     const auto pl=ga::scenePlanePoint(polyW[vi],project_->site,camera_);
+     const auto cl=m*QVector4D(float(pl.x()),float(pl.y()),0.8f,1.0f);
+     if(cl.w()>0.001f){
+      const QPointF s((cl.x()/cl.w()+1.0)*width()*0.5,(1.0-cl.y()/cl.w())*height()*0.5);
+      if(QLineF(e->position(),s).length()<=11.0){hoveredPlotVertex_=vi;break;}
      }
     }
    }
-   if(hoverSectionPart_>0){
+   if(hoveredPlotVertex_>=0){
     hoveredFeature_=-1;
+    hoverSectionPart_=0;
     setCursor(Qt::SizeAllCursor);
-    if(prevSec!=hoverSectionPart_)update();
    }else{
-    hoveredFeature_=isVisible()?hitTestBuilding(point):-1;
-    if(hoveredFeature_>=0)setCursor(Qt::PointingHandCursor);
-    else unsetCursor();
-    if(prevSec!=hoverSectionPart_)update();
+    const int prevSec=hoverSectionPart_;
+    hoverSectionPart_=0;
+    if(project_&&sectionCutActive_&&isVisible()){
+     const auto m=matrix();
+     auto toScreen=[&](const QPointF &local){
+      const auto pl=ga::scenePlanePoint(local,project_->site,camera_);
+      const auto cl=m*QVector4D(float(pl.x()),float(pl.y()),1.2f,1.0f);
+      const float inv=cl.w()>0.001f?1.0f/cl.w():1.0f;
+      return QPointF((cl.x()*inv+1.0)*width()*0.5,(1.0-cl.y()*inv)*height()*0.5);
+     };
+     const QPointF sA=toScreen(sectionA_),sB=toScreen(sectionB_);
+     if(QLineF(e->position(),sA).length()<=15.0)hoverSectionPart_=1;
+     else if(QLineF(e->position(),sB).length()<=15.0)hoverSectionPart_=2;
+     else{
+      const QPointF ab=sB-sA;const double l2=ab.x()*ab.x()+ab.y()*ab.y();
+      if(l2>16.0){
+       const double t=std::clamp(((e->position().x()-sA.x())*ab.x()+(e->position().y()-sA.y())*ab.y())/l2,0.0,1.0);
+       if(QLineF(e->position(),sA+ab*t).length()<=10.0)hoverSectionPart_=3;
+      }
+     }
+    }
+    if(hoverSectionPart_>0){
+     hoveredFeature_=-1;
+     setCursor(Qt::SizeAllCursor);
+     if(prevSec!=hoverSectionPart_)update();
+    }else{
+     hoveredFeature_=isVisible()?hitTestBuilding(point):-1;
+     if(hoveredFeature_>=0)setCursor(Qt::PointingHandCursor);
+     else unsetCursor();
+     if(prevSec!=hoverSectionPart_)update();
+    }
    }
   }
  }
- if(prevComp!=compassHovered_||prevThumb!=basemapThumbHovered_||prevDock!=hoveredDockId_||prevHover!=hoveredFeature_||prevPv!=hoveredPlotVertex_||hoveredFeature_>=0)update();
+ if(prevComp!=compassHovered_||prevThumb!=basemapThumbHovered_||prevDock!=hoveredDockId_||prevHover!=hoveredFeature_||prevPv!=hoveredPlotVertex_||prevGizmo!=hoverGizmoPart_||hoveredFeature_>=0)update();
  e->accept();
 }
 void Viewport::leaveEvent(QEvent *e){
- if(compassHovered_||basemapThumbHovered_||!hoveredDockId_.isEmpty()||hoveredFeature_>=0||hoveredPlotVertex_>=0){
-  compassHovered_=false;basemapThumbHovered_=false;hoveredDockId_.clear();hoveredFeature_=-1;hoveredPlotVertex_=-1;
+ if(compassHovered_||basemapThumbHovered_||!hoveredDockId_.isEmpty()||hoveredFeature_>=0||hoveredPlotVertex_>=0||hoverGizmoPart_!=GizmoNone){
+  compassHovered_=false;basemapThumbHovered_=false;hoveredDockId_.clear();hoveredFeature_=-1;hoveredPlotVertex_=-1;hoverGizmoPart_=GizmoNone;
   if(!drawingPlot_&&!dragging_&&!measuring_)unsetCursor();
   update();
  }
@@ -2806,10 +3434,14 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e){
  }
  if(draggingModel3d_){
   draggingModel3d_=false;
+  dragGizmoPart_=GizmoNone;
   if(!placingModel3d_)unsetCursor();
   if(selectedModel3d_>=0&&selectedModel3d_<models3d_.size()){
-   emit model3dMoved(selectedModel3d_,models3d_[selectedModel3d_].x,models3d_[selectedModel3d_].y);
+   const auto &mdl=models3d_[selectedModel3d_];
+   emit model3dMoved(selectedModel3d_,mdl.x,mdl.y);
+   emit model3dTransformed(selectedModel3d_,mdl.x,mdl.y,mdl.z,mdl.yawDeg);
   }
+  update();
   e->accept();
   return;
  }
@@ -2827,8 +3459,38 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e){
  }else{
   dampYawVel_=dampElVel_=0.0;
  }
- if(e->button()==Qt::LeftButton&&(e->position()-pressMouse_).manhattanLength()<4&&project_&&!measuring_){
-  setSelected(hitTestBuilding(groundPoint(e->position())));
+ if(e->button()==Qt::LeftButton&&(e->position()-pressMouse_).manhattanLength()<5&&project_&&!measuring_){
+  const QPointF gp=groundPoint(e->position());
+  // Direct click-to-select any imported 3D model so its XYZ/Yaw Gizmo pops up immediately!
+  int hitModel=-1;
+  for(int mi=models3d_.size()-1;mi>=0;--mi){
+   const auto &mdl=models3d_[mi];
+   if(!mdl.visible||!mdl.valid())continue;
+   const QPolygonF fp=mdl.worldFootprint2D();
+   if(fp.containsPoint(gp,Qt::OddEvenFill)){hitModel=mi;break;}
+   if(camera_.mode!="2d"&&!camera_.exploded&&fp.size()>=3){
+    const double gz=terrainHeightAt({mdl.x,mdl.y})+mdl.z;
+    const double topZ=gz+double(mdl.effectiveSizeM().z());
+    QRectF sr;
+    bool first=true;
+    for(const auto &v:fp){
+     for(double zv:{gz,topZ}){
+      const QPointF sp=projectWorld3D(v,zv);
+      if(first){sr=QRectF(sp,QSizeF(1,1));first=false;}
+      else sr=sr.united(QRectF(sp,QSizeF(1,1)));
+     }
+    }
+    if(sr.adjusted(-4,-4,4,4).contains(e->position())){hitModel=mi;break;}
+   }
+  }
+  if(hitModel>=0){
+   selectedModel3d_=hitModel;
+   const auto &mdl=models3d_[hitModel];
+   emit model3dTransformed(hitModel,mdl.x,mdl.y,mdl.z,mdl.yawDeg);
+   update();
+  }else{
+   setSelected(hitTestBuilding(gp));
+  }
  }
  e->accept();
 }
@@ -2857,6 +3519,11 @@ void Viewport::keyPressEvent(QKeyEvent *e){
  if(measuring_){
   if(e->key()==Qt::Key_Backspace||e->key()==Qt::Key_Delete){if(!measurePts_.isEmpty()){measurePts_.removeLast();update();}e->accept();return;}
   if(e->key()==Qt::Key_Escape||e->key()==Qt::Key_Return||e->key()==Qt::Key_Enter){setMeasuring(false);e->accept();return;}
+ }
+ if(e->key()==Qt::Key_G&&e->modifiers()==Qt::NoModifier&&!drawingPlot_&&selectedModel3d_>=0&&selectedModel3d_<models3d_.size()){
+  snapSelectedModelToTerrain();
+  e->accept();
+  return;
  }
  if(e->key()==Qt::Key_M&&e->modifiers()==Qt::NoModifier&&!drawingPlot_){
   setMeasuring(!measuring_);
@@ -2902,10 +3569,15 @@ void Viewport::drawPlan(QPainter &p,const QRectF &rect){
 }
 bool Viewport::exportVector(const QString &file,bool pdf){
  if(!project_)return false;
+ if(!pdf){
+  const ga::PlotDesign *activePlot=plot_.active?&plot_:nullptr;
+  const ga::MassingConfig *activeMassing=(plot_.active&&massing_.enabled)?&massing_:nullptr;
+  const ga::TerrainGrid *activeDem=terrainDem_.valid?&terrainDem_:nullptr;
+  return ga::exportLayeredSvg(*project_,layers_,palette_,diagram_,file,activePlot,activeMassing,activeDem,english_);
+ }
  QSaveFile output(file);if(!output.open(QIODevice::WriteOnly))return false;bool painted=false;
  const auto sheet=[&](QPainter &p,const QRectF &page){p.fillRect(page,Qt::white);p.setPen(QColor("#333d36"));p.setFont(QFont("Segoe UI",18,QFont::DemiBold));p.drawText(page.adjusted(38,25,-38,-25),Qt::AlignTop|Qt::AlignLeft,project_->site.name);p.setFont(QFont("Segoe UI",9));p.drawText(38,76,english_?"GROUNDATLAS DESKTOP / 2D SITE DRAWING":"GROUNDATLAS DESKTOP / BẢN VẼ KHU ĐẤT 2D");drawPlan(p,page.adjusted(38,100,-38,-100));p.setPen(QColor("#777e74"));p.setFont(QFont("Segoe UI",8));p.drawText(page.adjusted(38,page.height()-79,-38,-20),Qt::AlignTop|Qt::TextWordWrap,project_->source["attribution"].toString()+"\n"+(english_?"Saved data. AI heights are estimates; this drawing is not a legal or topographic survey.":"Dữ liệu đã lưu. Chiều cao AI là ước tính; bản vẽ không thay hồ sơ pháp lý hoặc khảo sát địa hình."));};
- if(pdf){QPdfWriter writer(&output);writer.setPageSize(QPageSize(QPageSize::A3));writer.setResolution(100);writer.setTitle(project_->site.name);writer.setCreator("GroundAtlas Desktop 2.2.0 · C++/Qt");QPainter p(&writer);painted=p.isActive();if(painted)sheet(p,{0,0,double(writer.width()),double(writer.height())});p.end();}
- else{QSvgGenerator svg;svg.setOutputDevice(&output);svg.setSize({1200,1350});svg.setViewBox(QRect(0,0,1200,1350));svg.setTitle(project_->site.name);svg.setDescription(project_->source["attribution"].toString());QPainter p(&svg);painted=p.isActive();if(painted)sheet(p,{0,0,1200,1350});p.end();}
+ QPdfWriter writer(&output);writer.setPageSize(QPageSize(QPageSize::A3));writer.setResolution(100);writer.setTitle(project_->site.name);writer.setCreator("GroundAtlas Desktop 2.4.0 · C++/Qt");QPainter p(&writer);painted=p.isActive();if(painted)sheet(p,{0,0,double(writer.width()),double(writer.height())});p.end();
  return painted&&output.commit();
 }
 bool Viewport::exportHighResPng(const QString &file,int targetWidth,int targetHeight,bool transparentBg){
@@ -3077,18 +3749,12 @@ bool Viewport::exportTurntableGif(const QString &file,int targetWidth,int target
 }
 bool Viewport::exportObj(const QString &file){
  if(!project_)return false;
- auto c=camera_;c.mode="3d";c.exploded=false;c.solar.enabled=false;
  auto exportLayers=layers_;for(auto &layer:exportLayers)layer.presentation.remove("shadow");
- const ga::PlotDesign *activePlot=(plot_.active&&massing_.enabled)?&plot_:nullptr;
+ const ga::PlotDesign *activePlot=plot_.active?&plot_:nullptr;
  const ga::MassingConfig *activeMassing=(plot_.active&&massing_.enabled)?&massing_:nullptr;
  const QVector<ga::ImportedModel3D> *activeModels3d=models3d_.isEmpty()?nullptr:&models3d_;
- auto mesh=ga::buildMesh(*project_,exportLayers,palette_,c,diagram_,-1,false,nullptr,activePlot,activeMassing,activeModels3d);mesh.triangles.append(mesh.transparent);
- QSaveFile out(file);if(!out.open(QIODevice::WriteOnly))return false;
- QTextStream s(&out);s.setRealNumberPrecision(9);
- s<<"# GroundAtlas Desktop · native geometry export\n# Metres; X east, Y north, Z up.\n# "<<project_->source["attribution"].toString()<<"\n# AI heights are estimates; unknown heights remain flat.\n";
- for(const auto &v:mesh.triangles)s<<"v "<<v.x<<' '<<v.y<<' '<<v.z<<' '<<v.r<<' '<<v.g<<' '<<v.b<<'\n';
- for(int i=0;i<mesh.triangles.size();i+=3)s<<"f "<<i+1<<' '<<i+2<<' '<<i+3<<'\n';
- s.flush();return out.commit();
+ const ga::TerrainGrid *activeDem3d=(terrain3d_&&terrainDem_.valid)?&terrainDem_:nullptr;
+ return ga::exportObjWithMtl(*project_,exportLayers,palette_,diagram_,file,activePlot,activeMassing,activeModels3d,activeDem3d);
 }
 QJsonObject Viewport::basemapDiagnostics()const{
  auto state=basemap_->diagnostics();state["visible"]=contextVisible_;state["projection"]=camera_.projection;

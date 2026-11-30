@@ -155,7 +155,7 @@ void MapCanvas::requestRasterTile(const QString &key,const QString &url,const QS
  if(!rasterNet_)rasterNet_=new QNetworkAccessManager(this);
  rasterPending_.insert(key);
  QNetworkRequest req{QUrl(url)};
- req.setRawHeader("User-Agent","GroundAtlasDesktop/2.3.3 (+https://groundatlas.groundatlas.workers.dev)");
+ req.setRawHeader("User-Agent","GroundAtlasDesktop/2.4.0 (+https://groundatlas.groundatlas.workers.dev)");
  req.setTransferTimeout(10000);
  auto *reply=rasterNet_->get(req);
  connect(reply,&QNetworkReply::finished,this,[this,reply,key,fallbackUrl]{
@@ -233,10 +233,7 @@ void MapCanvas::drawRasterFallback(QPainter &painter){
      painter.drawImage(dst,*pImg);
      painter.restore();
     }else{
-     QString pUrl=planTpl;
-     pUrl.replace(QStringLiteral("{z}"),QString::number(z));
-     pUrl.replace(QStringLiteral("{x}"),QString::number(wx));
-     pUrl.replace(QStringLiteral("{y}"),QString::number(ty));
+     const QString pUrl=ga::expandPlanningTileUrl(planTpl,z,wx,ty);
      requestRasterTile(pKey,pUrl,{});
     }
    }
@@ -627,8 +624,7 @@ void MapCanvas::drawHud(QPainter &ui){
  // 3. Bottom-Center Floating Glass Dock (y = height()-52..height()-14)
  {
   struct Spec { QString id; QString label; double minW; bool active; bool accent; };
-  const bool isHaLongCtx=(hanoiPlanEnabled_&&hanoiPlanLayer_=="halong_cvdd")||(!hanoiPlanEnabled_&&ga::isLikelyInHaLongArea(lat_,lon_));
-  const QString planBtnLbl=isHaLongCtx?(english_?"Ha Long Plan":"QH Hạ Long"):(english_?"Hanoi Plan":"QH Hà Nội");
+  const QString planBtnLbl=ga::planningShortBadge(hanoiPlanEnabled_?hanoiPlanLayer_:QString(),lat_,lon_,english_);
   const QVector<Spec> specs = {
    {"zoom-out", QString::fromUtf8("−"), 28.0, false, false},
    {"zoom-val", QString("z%1").arg(zoom_, 0, 'f', 1), 42.0, false, false},
@@ -712,9 +708,7 @@ void MapCanvas::drawHud(QPainter &ui){
  const QString baseAttr=basemapMode_=="satellite"
   ?"Esri World Imagery · Maxar · Earthstar"
   :"OpenFreeMap · © OpenMapTiles · © OSM";
- const QString planAttr=hanoiPlanLayer_=="halong_cvdd"
-  ?QStringLiteral(" · QH Hạ Long CVDD 2025")
-  :QStringLiteral(" · quyhoach.hanoi.vn");
+ const QString planAttr=QStringLiteral(" · ")+ga::planningAttributionLabel(hanoiPlanLayer_);
  const QString attribution=hanoiPlanEnabled_?(baseAttr+planAttr):baseAttr;
  const int creditW=std::min(width()-24,ui.fontMetrics().horizontalAdvance(attribution)+18);
  const QRectF creditR(width()-creditW-10.0,height()-24.0,creditW,18.0);
@@ -753,8 +747,7 @@ bool MapCanvas::handleHudClick(const QString &id){
   const bool nextOn=!hanoiPlanEnabled_;
   QString nextLayer=hanoiPlanLayer_;
   if(nextOn){
-   if(ga::isLikelyInHaLongArea(lat_,lon_))nextLayer=QStringLiteral("halong_cvdd");
-   else if(nextLayer=="halong_cvdd"&&ga::isLikelyInHanoiArea(lat_,lon_))nextLayer=QStringLiteral("qhpk");
+   nextLayer=ga::recommendedPlanningLayerForLocation(lat_,lon_,hanoiPlanLayer_);
   }
   setHanoiPlanning(nextOn,nextLayer,hanoiPlanOpacity_);
   emit hanoiPlanningToggled(hanoiPlanEnabled_);

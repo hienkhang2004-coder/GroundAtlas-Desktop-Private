@@ -164,8 +164,10 @@ void setCustomPlanningTileTemplate(const QString &urlTemplate) {
   customTemplateStorage().clear();
   return;
  }
+ const bool hasXyz = trimmed.contains("{z}") && trimmed.contains("{x}") && trimmed.contains("{y}");
+ const bool hasBbox = trimmed.contains("{bbox-epsg-3857}");
  if (u.isValid() && (u.scheme() == "https" || (u.scheme() == "http" && (u.host() == "127.0.0.1" || u.host() == "localhost")))
-     && trimmed.contains("{z}") && trimmed.contains("{x}") && trimmed.contains("{y}")) {
+     && (hasXyz || hasBbox)) {
   customTemplateStorage() = trimmed;
  }
 }
@@ -174,12 +176,34 @@ QString customPlanningTileTemplate() {
  return customTemplateStorage();
 }
 
+QString expandPlanningTileUrl(const QString &urlTemplate, int z, int x, int y) {
+ QString url = urlTemplate;
+ if (url.contains(QStringLiteral("{bbox-epsg-3857}"))) {
+  constexpr double kHalfWorld = 20037508.342789244;
+  const double tileSpan = (2.0 * kHalfWorld) / double(1 << z);
+  const double minX = -kHalfWorld + double(x) * tileSpan;
+  const double maxX = minX + tileSpan;
+  const double maxY = kHalfWorld - double(y) * tileSpan;
+  const double minY = maxY - tileSpan;
+  const QString bbox = QStringLiteral("%1,%2,%3,%4")
+   .arg(minX, 0, 'f', 4)
+   .arg(minY, 0, 'f', 4)
+   .arg(maxX, 0, 'f', 4)
+   .arg(maxY, 0, 'f', 4);
+  url.replace(QStringLiteral("{bbox-epsg-3857}"), bbox);
+ }
+ url.replace(QStringLiteral("{z}"), QString::number(z));
+ url.replace(QStringLiteral("{x}"), QString::number(x));
+ url.replace(QStringLiteral("{y}"), QString::number(y));
+ return url;
+}
+
 QVector<HanoiTileLayerInfo> hanoiPlanningLayers() {
  return {
   {
    QStringLiteral("qhpk"),
-   QStringLiteral("QH Phân khu · Sử dụng đất (Hà Nội)"),
-   QStringLiteral("Hanoi Subdivision Land-Use Zoning"),
+   QStringLiteral("Hà Nội · QH Phân khu sử dụng đất"),
+   QStringLiteral("Hanoi · Subdivision Land-Use Zoning"),
    QStringLiteral("https://land.vietpalm.group/data/qhpk/{z}/{x}/{y}.png"),
    10, 17,
    false, -180.0, -85.0, 180.0, 85.0,
@@ -188,8 +212,8 @@ QVector<HanoiTileLayerInfo> hanoiPlanningLayers() {
   },
   {
    QStringLiteral("khsdd"),
-   QStringLiteral("Kế hoạch sử dụng đất đến 2030 (Hà Nội)"),
-   QStringLiteral("Hanoi Land-Use Plan 2030"),
+   QStringLiteral("Hà Nội · Kế hoạch sử dụng đất 2030"),
+   QStringLiteral("Hanoi · Land-Use Plan 2030"),
    QStringLiteral("https://land.vietpalm.group/data/khsdd/{z}/{x}/{y}.png"),
    10, 17,
    false, -180.0, -85.0, 180.0, 85.0,
@@ -198,8 +222,8 @@ QVector<HanoiTileLayerInfo> hanoiPlanningLayers() {
   },
   {
    QStringLiteral("qhct"),
-   QStringLiteral("QH Chi tiết dự án 1/500 (Hà Nội)"),
-   QStringLiteral("Hanoi Detailed Project Plans (1:500)"),
+   QStringLiteral("Hà Nội · QH Chi tiết dự án 1/500"),
+   QStringLiteral("Hanoi · Detailed Project Plans (1:500)"),
    QStringLiteral("https://land.vietpalm.group/data/qhct/{z}/{x}/{y}.png"),
    10, 17,
    false, -180.0, -85.0, 180.0, 85.0,
@@ -207,8 +231,68 @@ QVector<HanoiTileLayerInfo> hanoiPlanningLayers() {
    {}
   },
   {
+   QStringLiteral("hcm_bandoso"),
+   QStringLiteral("TP.HCM · Bản đồ số QH Sử dụng đất (Sở QH-KT)"),
+   QStringLiteral("Ho Chi Minh City · Digital Land-Use Zoning"),
+   QStringLiteral("https://sqhkt-qlqh.tphcm.gov.vn/api/tiles/bandoso/{z}/{x}/{y}"),
+   11, 20,
+   true, 106.35, 10.35, 107.05, 11.20,
+   10.7769, 106.7009,
+   {}
+  },
+  {
+   QStringLiteral("hcm_qhpk"),
+   QStringLiteral("TP.HCM · Ranh giới QH Phân khu 1/2000"),
+   QStringLiteral("Ho Chi Minh City · 1:2000 Zoning Boundaries"),
+   QStringLiteral("https://sqhkt-qlqh.tphcm.gov.vn/api/tiles/ranh_qhpk_tphcm_v1/{z}/{x}/{y}"),
+   10, 19,
+   true, 106.35, 10.35, 107.05, 11.20,
+   10.7769, 106.7009,
+   {}
+  },
+  {
+   QStringLiteral("hcm_caodonen"),
+   QStringLiteral("TP.HCM · QH Cao độ nền & Thoát nước"),
+   QStringLiteral("Ho Chi Minh City · Ground Elevation & Drainage"),
+   QStringLiteral("https://sqhkt-qlqh.tphcm.gov.vn/api/tiles/ranh_caodonen_tphcm_v1/{z}/{x}/{y}"),
+   10, 19,
+   true, 106.35, 10.35, 107.05, 11.20,
+   10.7769, 106.7009,
+   {}
+  },
+  {
+   QStringLiteral("dn_qhchung"),
+   QStringLiteral("Đà Nẵng · QH Chung Sử dụng đất 1/10.000 (Sở XD)"),
+   QStringLiteral("Da Nang · 1:10,000 General Land-Use Zoning"),
+   QStringLiteral("https://thongtinquyhoachxaydung.danang.gov.vn/arcgis/services/SoXayDung/MatBangPolygon_HienTrang/MapServer/WMSServer?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=0&WIDTH=256&HEIGHT=256&CRS=EPSG:3857&STYLES=&BBOX={bbox-epsg-3857}"),
+   10, 19,
+   true, 107.95, 15.92, 108.36, 16.22,
+   16.0610, 108.2270,
+   {}
+  },
+  {
+   QStringLiteral("dn_qhpk"),
+   QStringLiteral("Đà Nẵng · QH Phân khu 1/5.000 (Sở XD)"),
+   QStringLiteral("Da Nang · 1:5,000 Subdivision Zoning"),
+   QStringLiteral("https://thongtinquyhoachxaydung.danang.gov.vn/arcgis/services/SoXayDung/QuyHoachDoThi/MapServer/WMSServer?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=2&WIDTH=256&HEIGHT=256&CRS=EPSG:3857&STYLES=&BBOX={bbox-epsg-3857}"),
+   11, 19,
+   true, 107.95, 15.92, 108.36, 16.22,
+   16.0610, 108.2270,
+   {}
+  },
+  {
+   QStringLiteral("dn_qhct"),
+   QStringLiteral("Đà Nẵng · QH Chi tiết 1/500 (Sở XD)"),
+   QStringLiteral("Da Nang · 1:500 Detailed Zoning"),
+   QStringLiteral("https://thongtinquyhoachxaydung.danang.gov.vn/arcgis/services/SoXayDung/QuyHoachDoThi/MapServer/WMSServer?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=4&WIDTH=256&HEIGHT=256&CRS=EPSG:3857&STYLES=&BBOX={bbox-epsg-3857}"),
+   12, 19,
+   true, 107.95, 15.92, 108.36, 16.22,
+   16.0610, 108.2270,
+   {}
+  },
+  {
    QStringLiteral("halong_cvdd"),
-   QStringLiteral("QH Hạ Long · CV Đại Dương & Cảng tàu QT (2025)"),
+   QStringLiteral("Hạ Long · CV Đại Dương & Cảng tàu QT (2025)"),
    QStringLiteral("Ha Long · Ocean Park & Cruise Port Plan (2025)"),
    localPlanningTileUrl(QStringLiteral("halong-cvdd")),
    12, 18,
@@ -218,10 +302,10 @@ QVector<HanoiTileLayerInfo> hanoiPlanningLayers() {
   },
   {
    QStringLiteral("custom"),
-   QStringLiteral("Nguồn XYZ Quy hoạch tùy chỉnh (URL)"),
-   QStringLiteral("Custom Planning XYZ Tile URL"),
+   QStringLiteral("Nguồn XYZ / WMS Quy hoạch tùy chỉnh (URL)"),
+   QStringLiteral("Custom Planning XYZ / WMS Tile URL"),
    customTemplateStorage(),
-   8, 18,
+   8, 19,
    false, -180.0, -85.0, 180.0, 85.0,
    0.0, 0.0,
    {}
@@ -231,6 +315,8 @@ QVector<HanoiTileLayerInfo> hanoiPlanningLayers() {
 
 bool isSupportedPlanningLayer(const QString &layerId) {
  return layerId == "qhpk" || layerId == "khsdd" || layerId == "qhct"
+  || layerId == "hcm_bandoso" || layerId == "hcm_qhpk" || layerId == "hcm_caodonen"
+  || layerId == "dn_qhchung" || layerId == "dn_qhpk" || layerId == "dn_qhct"
   || layerId == "halong_cvdd" || layerId == "custom";
 }
 
@@ -259,6 +345,59 @@ bool isLikelyInHanoiArea(double lat, double lon) {
 
 bool isLikelyInHaLongArea(double lat, double lon) {
  return lat >= 20.89 && lat <= 21.02 && lon >= 106.98 && lon <= 107.14;
+}
+
+bool isLikelyInHoChiMinhArea(double lat, double lon) {
+ return lat >= 10.35 && lat <= 11.20 && lon >= 106.35 && lon <= 107.05;
+}
+
+bool isLikelyInDaNangArea(double lat, double lon) {
+ return lat >= 15.92 && lat <= 16.22 && lon >= 107.95 && lon <= 108.36;
+}
+
+bool isHcmPlanningLayer(const QString &layerId) {
+ return layerId == "hcm_bandoso" || layerId == "hcm_qhpk" || layerId == "hcm_caodonen";
+}
+
+bool isDaNangPlanningLayer(const QString &layerId) {
+ return layerId == "dn_qhchung" || layerId == "dn_qhpk" || layerId == "dn_qhct";
+}
+
+bool isHanoiRegionLayer(const QString &layerId) {
+ return layerId == "qhpk" || layerId == "khsdd" || layerId == "qhct";
+}
+
+bool isSiteInLayerCoverage(const QString &layerId, double lat, double lon) {
+ if (layerId == "custom") return true;
+ if (layerId == "halong_cvdd") return isLikelyInHaLongArea(lat, lon);
+ if (isHcmPlanningLayer(layerId)) return isLikelyInHoChiMinhArea(lat, lon);
+ if (isDaNangPlanningLayer(layerId)) return isLikelyInDaNangArea(lat, lon);
+ return isLikelyInHanoiArea(lat, lon);
+}
+
+QString recommendedPlanningLayerForLocation(double lat, double lon, const QString &currentLayer) {
+ if (currentLayer == "custom" && !customTemplateStorage().isEmpty()) return currentLayer;
+ if (isLikelyInHaLongArea(lat, lon)) return QStringLiteral("halong_cvdd");
+ if (isLikelyInHoChiMinhArea(lat, lon)) return isHcmPlanningLayer(currentLayer) ? currentLayer : QStringLiteral("hcm_bandoso");
+ if (isLikelyInDaNangArea(lat, lon)) return isDaNangPlanningLayer(currentLayer) ? currentLayer : QStringLiteral("dn_qhchung");
+ if (isLikelyInHanoiArea(lat, lon)) return isHanoiRegionLayer(currentLayer) ? currentLayer : QStringLiteral("qhpk");
+ return normalizePlanningLayerId(currentLayer);
+}
+
+QString planningShortBadge(const QString &layerId, double lat, double lon, bool english) {
+ const QString eff = (!layerId.isEmpty() && isSiteInLayerCoverage(layerId, lat, lon)) ? layerId : recommendedPlanningLayerForLocation(lat, lon, layerId);
+ if (eff == "halong_cvdd") return english ? QStringLiteral("HL Plan") : QStringLiteral("QH HL");
+ if (isHcmPlanningLayer(eff)) return english ? QStringLiteral("HCM Plan") : QStringLiteral("QH HCM");
+ if (isDaNangPlanningLayer(eff)) return english ? QStringLiteral("DN Plan") : QStringLiteral("QH ĐN");
+ return english ? QStringLiteral("HN Plan") : QStringLiteral("QH HN");
+}
+
+QString planningAttributionLabel(const QString &layerId) {
+ if (layerId == "halong_cvdd") return QStringLiteral("QH Hạ Long CVDD 2025");
+ if (isHcmPlanningLayer(layerId)) return QStringLiteral("sqhkt-qlqh.tphcm.gov.vn");
+ if (isDaNangPlanningLayer(layerId)) return QStringLiteral("thongtinquyhoachxaydung.danang.gov.vn");
+ if (layerId == "custom") return QStringLiteral("Custom XYZ/WMS");
+ return QStringLiteral("quyhoach.hanoi.vn");
 }
 
 QString satelliteBasemapStyleJson() {
@@ -596,14 +735,11 @@ void HanoiPlanningTileFetcher::fetchForSite(const Site &site, const QString &lay
     }
    }
 
-   QString urlStr = urlTmpl;
-   urlStr.replace("{z}", QString::number(z));
-   urlStr.replace("{x}", QString::number(tx));
-   urlStr.replace("{y}", QString::number(ty));
+   const QString urlStr = expandPlanningTileUrl(urlTmpl, z, tx, ty);
    QNetworkRequest req{QUrl(urlStr)};
-   req.setTransferTimeout(12000);
-   req.setRawHeader("User-Agent", "GroundAtlasDesktop/2.2");
-   req.setRawHeader("Accept", "image/png,image/*");
+   req.setTransferTimeout(15000);
+   req.setRawHeader("User-Agent", "GroundAtlasDesktop/2.5");
+   req.setRawHeader("Accept", "image/png,image/jpeg,image/*");
 
    ++pendingNetwork;
    QNetworkReply *reply = network_.get(req);
@@ -615,7 +751,7 @@ void HanoiPlanningTileFetcher::fetchForSite(const Site &site, const QString &lay
     if (reply->error() == QNetworkReply::NoError && status == 200) {
      const QByteArray bytes = reply->readAll();
      QImage tile;
-     if (tile.loadFromData(bytes, "PNG") && !tile.isNull()) {
+     if (tile.loadFromData(bytes) && !tile.isNull()) {
       QPainter p(&job->canvas);
       p.drawImage(dx, dy, tile.scaled(256, 256, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
       ++job->tilesAvailable;

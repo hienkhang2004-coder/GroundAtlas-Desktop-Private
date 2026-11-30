@@ -6,6 +6,7 @@
 #include "dialogs_v2.h"
 #include "licensedialog.h"
 #include "exporter.h"
+#include "skpexporter.h"
 #include "geojsonoverlay.h"
 #include "layereditor.h"
 #include "mapcanvas.h"
@@ -28,6 +29,8 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
@@ -330,20 +333,18 @@ void MainWindow::buildUi() {
  connect(sourceAction, &QAction::triggered, this, &MainWindow::showSource);
  connect(about, &QAction::triggered, this, [this] {
   QMessageBox::about(this, "GroundAtlas Desktop",
-   trText("GroundAtlas Native 2.3.3 · 100% C++20 / Qt 6.8 / OpenGL 3.3 / MapLibre Native\n\n"
-          "Kiến trúc thuần mã máy (0% WebView/Electron) tự tối ưu theo phần cứng tới 500 Hz.\n"
+   trText("GroundAtlas Native 2.4.0 · 100% C++20 / Qt 6.8 / OpenGL 3.3 / MapLibre Native\n\n"
+          "Ứng dụng cài đặt trên máy viết bằng C++ (không dùng WebView/Electron) tự tối ưu theo phần cứng tới 500 Hz.\n"
           "• Bản quyền Per-Seat (1 Seat = 1 Máy · Lifetime 2.x · Ký số Ed25519 + Windows DPAPI + Offline 14 ngày).\n"
           "• Tự động kiểm tra & thông báo phiên bản cập nhật mới (miễn phí trọn đời dòng 2.x).\n"
-          "• Nạp khu đất OSM toàn cầu siêu tốc (OSM API v0.6 + tự chia lưới 2×2 + Overpass dự phòng).\n"
-          "• Lớp bật/tắt 1-Click Quy hoạch sử dụng đất (hỗ trợ nguồn XYZ tùy chỉnh) đè trên Bản đồ, 2D & 3D.\n"
-          "• Nhập mô hình 3D trực tiếp từ SketchUp (.skp, .dae, .obj, .glb, .stl), đổ bóng 4096px, mặt cắt A–A' sống, Concept Massing FAR/BCR, và xuất Bộ hồ sơ 8 tệp 1-Click.\n\n"
+          "• Xuất trực tiếp SketchUp .SKP gốc (5 Scene, parapet, thư viện 29 cây 2D pastel, xe hơi & người) + AutoCAD DXF 21 lớp + Blender .BLEND 5 Collection + GLB PBR + OBJ/MTL + STL in 3D 200 mm + SVG 13 lớp Illustrator/Figma + Laser Cut.\n"
+          "• Nhập mô hình 3D trực tiếp từ SketchUp (.skp, .dae, .obj, .glb, .stl tới 1,5 triệu tam giác), đổ bóng 4096px, mặt cắt địa hình A–A', Concept Massing FAR/BCR, và xuất Bộ hồ sơ 8 tệp 1-Click.\n\n"
           "Xem chi tiết bản quyền thư viện nguồn mở (Qt 6.8 LGPLv3, MapLibre BSD, Monocypher, OSM ODbL) tại mục Thông tin → Giấy phép nguồn mở.",
-          "GroundAtlas Native 2.3.3 · 100% C++20 / Qt 6.8 / OpenGL 3.3 / MapLibre Native\n\n"
+          "GroundAtlas Native 2.4.0 · 100% C++20 / Qt 6.8 / OpenGL 3.3 / MapLibre Native\n\n"
           "Pure compiled C++ workstation (0% WebView/Electron) with hardware auto-profiling up to 500 Hz.\n"
           "• Commercial Per-Seat Licensing (1 Seat = 1 Machine · Lifetime 2.x · Ed25519 + Windows DPAPI + 14-day offline lease).\n"
-          "• Fast global OSM site loading (OSM API v0.6 + auto 2×2 tiling + Overpass failover).\n"
-          "• 1-Click Planning Tile Overlay (with custom XYZ Tile URL support) on Map, 2D & 3D.\n"
-          "• Direct SketchUp .skp / .dae / .obj / .glb / .stl import, 4096px PCF shadows, live Section A–A', Concept Massing FAR/BCR & 1-Click 8-File Presentation Kit."));
+          "• Studio-Pro Direct Exports: Native binary .SKP (5 Scenes, parapets, 29 pastel trees, cars & people), 21-layer AutoCAD .DXF, 5-Collection Blender .BLEND, PBR .GLB, .OBJ+.MTL, 200 mm watertight .STL, 13-layer Illustrator/Figma .SVG & Laser Cut.\n"
+          "• Direct SketchUp .skp / .dae / .obj / .glb / .stl import (up to 1.5M triangles), 4096px PCF shadows, live Section A–A', Concept Massing FAR/BCR & 1-Click 8-File Presentation Kit."));
  });
 
  // Core view & tool actions
@@ -1160,17 +1161,31 @@ void MainWindow::buildUi() {
 
  auto *m3dActRow2 = new QHBoxLayout();
  m3dActRow2->setSpacing(4);
+ m3dSnapGroundBtn_ = new QPushButton(model3dEditor_);
+ m3dSnapGroundBtn_->setObjectName("quick-chip");
  m3dFocusBtn_ = new QPushButton(model3dEditor_);
  m3dFocusBtn_->setObjectName("quick-chip");
  m3dRemoveBtn_ = new QPushButton(model3dEditor_);
  m3dRemoveBtn_->setObjectName("quick-chip");
  translations_.append([=, this] {
-  m3dFocusBtn_->setText(trText("Phóng tới mô hình", "Focus model"));
-  m3dRemoveBtn_->setText(trText("Xóa mô hình", "Remove"));
+  m3dSnapGroundBtn_->setText(trText("Bám địa hình (G)", "Snap terrain (G)"));
+  m3dSnapGroundBtn_->setToolTip(trText("Đưa chân công trình về Z = 0 m bám sát mặt địa hình 3D (phím tắt G)", "Snap model base flush to 3D terrain surface (shortcut G)"));
+  m3dFocusBtn_->setText(trText("Phóng tới", "Focus"));
+  m3dRemoveBtn_->setText(trText("Xóa", "Remove"));
  });
+ m3dActRow2->addWidget(m3dSnapGroundBtn_, 1);
  m3dActRow2->addWidget(m3dFocusBtn_, 1);
  m3dActRow2->addWidget(m3dRemoveBtn_, 1);
  meLay->addLayout(m3dActRow2);
+
+ auto *m3dGizmoHint = new QLabel(model3dEditor_);
+ m3dGizmoHint->setObjectName("muted");
+ m3dGizmoHint->setWordWrap(true);
+ translations_.append([=, this] {
+  m3dGizmoHint->setText(trText("Mẹo: Kéo mũi tên X/Y/Z hoặc vòng xoay trực tiếp trên khung 3D (giữ Shift xoay từng 15°, bấm G bám địa hình).",
+                               "Tip: Drag X/Y/Z arrows or the Yaw ring right on the 3D viewport (hold Shift for 15° snap, press G to snap terrain)."));
+ });
+ meLay->addWidget(m3dGizmoHint);
  m3dLay->addWidget(model3dEditor_);
 
  connect(model3dList_, &QListWidget::currentRowChanged, this, [this](int row) {
@@ -1220,6 +1235,13 @@ void MainWindow::buildUi() {
   markModified();
   showToast(trText("Đã đặt mô hình vào tâm khu đất", "Snapped 3D model to site plot center"), QColor("#d97706"), 2000);
  });
+ connect(m3dSnapGroundBtn_, &QPushButton::clicked, this, [this] {
+  const int row = model3dList_ ? model3dList_->currentRow() : -1;
+  if (row < 0 || row >= models3d_.size()) return;
+  viewport_->setSelectedModel3d(row);
+  viewport_->snapSelectedModelToTerrain();
+  showToast(trText("Đã đưa chân công trình bám sát mặt địa hình (Z = 0 m)", "Snapped model base flush to terrain (Z = 0 m)"), QColor("#3b82f6"), 1900);
+ });
  connect(m3dFocusBtn_, &QPushButton::clicked, this, [this] {
   const int row = model3dList_ ? model3dList_->currentRow() : -1;
   if (row < 0 || row >= models3d_.size()) return;
@@ -1238,7 +1260,7 @@ void MainWindow::buildUi() {
  auto *plHead = new QHBoxLayout();
  plHead->addWidget(label("BẢN ĐỒ QUY HOẠCH", "LAND-USE PLANNING", "eyebrow"));
  plHead->addStretch();
- auto *plTag = new QLabel("HN · Hạ Long", planCard);
+ auto *plTag = new QLabel("HN · HCM · ĐN · HL", planCard);
  plTag->setObjectName("pro-tag");
  plHead->addWidget(plTag);
  plCardLay->addLayout(plHead);
@@ -1250,12 +1272,15 @@ void MainWindow::buildUi() {
  hanoiPlanToggleBtn_->setMinimumWidth(0);
  hanoiPlanToggleBtn_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
  translations_.append([=, this] {
-  const bool hl = (hanoiPlanLayer_ == "halong_cvdd");
+  const auto pInfo = ga::hanoiPlanningLayerInfo(hanoiPlanLayer_);
+  const QString cityShort = (hanoiPlanLayer_ == "halong_cvdd") ? trText("Hạ Long", "Ha Long")
+   : ga::isHcmPlanningLayer(hanoiPlanLayer_) ? trText("TP.HCM", "HCMC")
+   : ga::isDaNangPlanningLayer(hanoiPlanLayer_) ? trText("Đà Nẵng", "Da Nang")
+   : trText("Hà Nội", "Hanoi");
   hanoiPlanToggleBtn_->setText(hanoiPlanEnabled_
-   ? (hl ? trText("✓ Đang đè QH Hạ Long (CVDD 2025)", "✓ Ha Long CVDD 2025 Active")
-         : trText("✓ Đang đè lớp Quy hoạch Hà Nội", "✓ Hanoi Land-Use Layer Active"))
-   : (hl ? trText("Bật lớp QH Hạ Long (CVDD 2025)", "Overlay Ha Long CVDD 2025")
-         : trText("Bật lớp Quy hoạch sử dụng đất", "Overlay Land-Use Planning")));
+   ? trText("✓ Đang phủ lớp Quy hoạch %1", "✓ %1 Planning Active").arg(cityShort)
+   : trText("Bật Phủ lớp Quy hoạch (%1)", "Overlay Planning (%1)").arg(cityShort));
+  hanoiPlanToggleBtn_->setToolTip(english_ ? pInfo.en : pInfo.vi);
  });
  connect(hanoiPlanToggleBtn_, &QPushButton::clicked, this, [this](bool on) {
   setHanoiPlanning(on);
@@ -1514,14 +1539,14 @@ void MainWindow::buildUi() {
  plCardLay->addWidget(planAdvPanel_);
  layout->addWidget(planCard);
 
- // CARD 2B: BỘ SƠ ĐỒ NHANH (Quick Diagrams right on the left panel too!)
+ // CARD 2B: BỘ DIAGRAM NHANH (Quick Diagrams right on the left panel too!)
  auto *quickDiagCard = new QFrame(leftBody);
  quickDiagCard->setObjectName("v2-card");
  auto *qdLay = new QVBoxLayout(quickDiagCard);
  qdLay->setContentsMargins(11, 10, 11, 11);
  qdLay->setSpacing(6);
  auto *qdHead = new QHBoxLayout();
- qdHead->addWidget(label("SƠ ĐỒ NHANH", "QUICK DIAGRAMS", "eyebrow"));
+ qdHead->addWidget(label("DIAGRAM NHANH", "QUICK DIAGRAMS", "eyebrow"));
  qdHead->addStretch();
  auto *qdCount = new QLabel("69", quickDiagCard);
  qdCount->setObjectName("pro-tag");
@@ -1721,7 +1746,7 @@ void MainWindow::buildUi() {
  auto *tileGrid = new QGridLayout();
  tileGrid->setSpacing(5);
  const QVector<QPair<const char *, const char *>> tileDefs = {
-  {"Sơ đồ", "Diagrams"}, {"Phân lớp", "Explode"}, {"Thống kê", "Stats"}, {"Phân tích", "Analyze"},
+  {"Diagram", "Diagrams"}, {"Phân lớp", "Explode"}, {"Thống kê", "Stats"}, {"Phân tích", "Analyze"},
   {"Cắt Laser", "Laser"}, {"Mặt cắt", "Section"}, {"Báo cáo", "Report"}, {"Nắng 3D", "Sun 3D"},
  };
  for (int i = 0; i < tileDefs.size(); ++i) {
@@ -1745,7 +1770,7 @@ void MainWindow::buildUi() {
  studioStack_ = new ux::AnimatedStackedWidget(studioPanel_);
  stRoot->addWidget(studioStack_, 1);
 
- // ── Studio Tab 0: SƠ ĐỒ (DIAGRAMS — Exact Web Clone!) ──
+ // ── Studio Tab 0: DIAGRAM (DIAGRAMS — Exact Web Clone!) ──
  {
   auto *page = new QWidget(studioStack_);
   auto *pl = new QVBoxLayout(page);
@@ -1785,7 +1810,7 @@ void MainWindow::buildUi() {
   connect(diagrams_, &QComboBox::currentIndexChanged, this, [this](int i) { if (!updating_ && i >= 0) applyDiagram(diagrams_->itemData(i).toString()); });
 
   auto *diagHead = new QHBoxLayout();
-  diagHead->addWidget(label("DIAGRAM (69 SƠ ĐỒ)", "DIAGRAM (69 VIEWS)", "eyebrow"));
+  diagHead->addWidget(label("DIAGRAM (69 BẢN VẼ)", "DIAGRAM (69 VIEWS)", "eyebrow"));
   diagHead->addStretch();
   pl->addLayout(diagHead);
 
@@ -1793,7 +1818,7 @@ void MainWindow::buildUi() {
   diagramSearch_->setObjectName("diagram-search");
   diagramSearch_->setClearButtonEnabled(true);
   diagramSearch_->setMinimumWidth(0);
-  translations_.append([=, this] { diagramSearch_->setPlaceholderText(trText("Lọc 69 sơ đồ…", "Filter 69 diagrams…")); });
+  translations_.append([=, this] { diagramSearch_->setPlaceholderText(trText("Lọc 69 Diagram…", "Filter 69 diagrams…")); });
   connect(diagramSearch_, &QLineEdit::textChanged, this, [this] { populateDiagramList(); });
   pl->addWidget(diagramSearch_);
 
@@ -2088,13 +2113,13 @@ void MainWindow::buildUi() {
   auto *cl = new QVBoxLayout(card);
   cl->setContentsMargins(12, 12, 12, 12);
   cl->setSpacing(9);
-  cl->addWidget(label("PHÒNG MẶT CẮT KIẾN TRÚC", "ARCHITECTURAL SECTION STUDIO", "eyebrow"));
+  cl->addWidget(label("MẶT CẮT ĐỊA HÌNH & CÔNG TRÌNH", "ARCHITECTURAL SECTION STUDIO", "eyebrow"));
   cl->addWidget(label(
-   "Cắt qua khu đất bằng C++ thời gian thực:\n• Chế độ Phẳng (Đô thị) & Địa hình (DEM)\n• Kéo trực tiếp 2 đầu A–A' trên mini-map\n• Tự bật cây, bóng người 1,72 m & mặt cắt đường khi cắt gần\n• Xuất SVG, PDF A3, PNG 2× & AutoCAD DXF 1:1",
+   "Cắt mặt cắt địa hình & công trình trực tiếp:\n• Chế độ Phẳng (Đô thị) & Địa hình (DEM)\n• Kéo trực tiếp 2 đầu A–A' trên mini-map\n• Tự bật cây, bóng người 1,72 m & mặt cắt đường khi cắt gần\n• Xuất SVG, PDF A3, PNG 2× & AutoCAD DXF 1:1",
    "Real-time C++ architectural sectioning:\n• Flat Urban Datum & DEM Elevation modes\n• Interactive draggable A–A' mini-map\n• Scale-adaptive trees, people & street cross-sections\n• Export SVG, A3 PDF, 2× PNG & 1:1 AutoCAD DXF", "muted"));
   auto *liveSecBtn = new QPushButton(card);
   liveSecBtn->setProperty("accent", true);
-  translations_.append([=, this] { liveSecBtn->setText(trText("Bật Mặt cắt trực tiếp A–A' trên bản vẽ", "Toggle Live Section A–A' on Viewport")); });
+  translations_.append([=, this] { liveSecBtn->setText(trText("Bật Mặt cắt địa hình A–A' trên bản vẽ", "Toggle Live Section A–A' on Viewport")); });
   connect(liveSecBtn, &QPushButton::clicked, this, [this] {
    if (geographic_) showArchitecturalView(viewport_->camera());
    viewport_->setSectionCutActive(!viewport_->isSectionCutActive());
@@ -2102,7 +2127,7 @@ void MainWindow::buildUi() {
   cl->addWidget(liveSecBtn);
 
   auto *openSec = new QPushButton(card);
-  translations_.append([=, this] { openSec->setText(trText("Mở Mặt cắt Studio đầy đủ (Ctrl+K) ↗", "Open Full Section Studio (Ctrl+K) ↗")); });
+  translations_.append([=, this] { openSec->setText(trText("Mở cửa sổ Mặt cắt địa hình (Ctrl+K) ↗", "Open Full Section Studio (Ctrl+K) ↗")); });
   connect(openSec, &QPushButton::clicked, this, &MainWindow::showSection);
   cl->addWidget(openSec);
   pl->addWidget(card);
@@ -2121,7 +2146,7 @@ void MainWindow::buildUi() {
   auto *cl = new QVBoxLayout(card);
   cl->setContentsMargins(12, 12, 12, 12);
   cl->setSpacing(8);
-  cl->addWidget(label("BÁO CÁO HỒ SƠ ĐỒ ÁN", "SITE INTELLIGENCE REPORT", "eyebrow"));
+  cl->addWidget(label("BÁO CÁO HỒ DIAGRAM ÁN", "SITE INTELLIGENCE REPORT", "eyebrow"));
   cl->addWidget(label("GHI CHÚ ĐƯA VÀO BÁO CÁO", "PROJECT NOTES FOR REPORT", "section"));
   notes_ = new QPlainTextEdit(card);
   notes_->setObjectName("notes");
@@ -2199,6 +2224,33 @@ void MainWindow::buildUi() {
    showToast(on ? trText("Đã bật địa hình 3D theo DEM", "3D DEM terrain enabled") : trText("Đã về mặt nền phẳng", "Flat architectural datum"), QColor("#3b63fb"), 1900);
   });
   cl->addWidget(terrain3dCheck_);
+
+  facadeSolarCheck_ = new QCheckBox(card);
+  facadeSolarCheck_->setObjectName("facade-solar-hours");
+  translations_.append([=, this] {
+   facadeSolarCheck_->setText(trText("Phân tích giờ nắng mặt đứng (Thử nghiệm)", "Facade solar hours heatmap (Beta)"));
+   facadeSolarCheck_->setToolTip(trText("Tính số giờ nắng trực tiếp (07:00–17:00) trên toàn bộ mặt đứng công trình & mô hình SketchUp theo bóng đổ lân cận",
+                                        "Compute direct sunlight hours (07:00–17:00) across building facades & imported SketchUp models with neighbor shadow occlusion"));
+  });
+  connect(facadeSolarCheck_, &QCheckBox::toggled, this, [this](bool on) {
+   if (updating_) return;
+   if (on) {
+    if (geographic_) showArchitecturalView(viewport_->camera());
+    auto c = viewport_->camera();
+    if (c.mode == "2d" || c.exploded) {
+     c.mode = "3d";
+     c.exploded = false;
+     if (c.projection != "isometric" && c.projection != "perspective") c.preset("isometric");
+     viewport_->setCamera(c);
+    }
+   }
+   viewport_->setFacadeSolarEnabled(on);
+   showToast(on
+    ? trText("Phân tích giờ nắng mặt đứng (07:00–17:00 · 11 lớp bóng đổ GPU)", "Facade Solar Hours active (07:00–17:00 · 11 GPU shadow layers)")
+    : trText("Đã tắt bản đồ nhiệt giờ nắng mặt đứng", "Facade Solar Hours disabled"),
+    on ? QColor("#ef4444") : QColor("#64748b"), 2200);
+  });
+  cl->addWidget(facadeSolarCheck_);
 
   cl->addWidget(label("MÙA TRONG NĂM", "SOLAR SEASON", "section"));
   sunSeason_ = new QComboBox(card);
@@ -2360,30 +2412,22 @@ void MainWindow::buildUi() {
  hanoiTiles_ = new ga::HanoiPlanningTileFetcher(dataDirectory_ + "/map-cache", this);
  connect(hanoiTiles_, &ga::HanoiPlanningTileFetcher::fetchProgress, this, [this](int done, int total) {
   if (!hanoiPlanEnabled_) return;
-  const QString srcLbl = (hanoiPlanLayer_ == "halong_cvdd")
-   ? QStringLiteral("QH Hạ Long CVDD 2025")
-   : QStringLiteral("quyhoach.hanoi.vn");
+  const QString srcLbl = ga::planningAttributionLabel(hanoiPlanLayer_);
   hanoiPlanStatus_ = trText("Đang tải lớp %1 (%2/%3)…", "Loading %1 tiles (%2/%3)…").arg(srcLbl).arg(done).arg(total);
   if (hanoiPlanStatusLbl_) hanoiPlanStatusLbl_->setText(hanoiPlanStatus_);
  });
  connect(hanoiTiles_, &ga::HanoiPlanningTileFetcher::compositeReady, this, [this](ga::HanoiTileComposite comp) {
   if (!hanoiPlanEnabled_) return;
   viewport_->setHanoiTileComposite(comp);
-  const bool hl = (comp.layerId == "halong_cvdd" || hanoiPlanLayer_ == "halong_cvdd");
+  const QString lid = comp.layerId.isEmpty() ? hanoiPlanLayer_ : comp.layerId;
+  const QString srcLbl = ga::planningAttributionLabel(lid);
   if (comp.valid()) {
-   hanoiPlanStatus_ = hl
-    ? trText("Đang đè %1/%2 ô QH Hạ Long CVDD 2025 (z%3) trên Bản đồ, 2D & 3D.",
-             "Overlaying %1/%2 Ha Long CVDD 2025 tiles (z%3) on Map, 2D & 3D.")
-       .arg(comp.tilesAvailable).arg(comp.tilesTotal).arg(comp.zoom)
-    : trText("Đang đè %1/%2 ô quyhoach.hanoi.vn (z%3) trên Bản đồ, 2D & 3D.",
-             "Overlaying %1/%2 quyhoach.hanoi.vn tiles (z%3) on Map, 2D & 3D.")
-       .arg(comp.tilesAvailable).arg(comp.tilesTotal).arg(comp.zoom);
+   hanoiPlanStatus_ = trText("Đang phủ %1/%2 ô %3 (z%4) trên Bản đồ, 2D & 3D.",
+                             "Overlaying %1/%2 %3 tiles (z%4) on Map, 2D & 3D.")
+    .arg(comp.tilesAvailable).arg(comp.tilesTotal).arg(srcLbl).arg(comp.zoom);
   } else {
-   hanoiPlanStatus_ = hl
-    ? trText("Khu đất đang mở ngoài vùng phủ QH Hạ Long (Cảng tàu QT & CV Đại Dương).",
-             "Current site is outside Ha Long CVDD 2025 tile coverage.")
-    : trText("Khu đất đang mở ngoài vùng phủ quyhoach.hanoi.vn (Hà Nội).",
-             "Current site is outside quyhoach.hanoi.vn Hanoi tile coverage.");
+   hanoiPlanStatus_ = trText("Khu đất đang mở ngoài vùng phủ %1 (hoặc máy chủ đang bận).",
+                             "Current site is outside %1 tile coverage (or server busy).").arg(srcLbl);
   }
   if (hanoiPlanStatusLbl_) hanoiPlanStatusLbl_->setText(hanoiPlanStatus_);
  });
@@ -2630,10 +2674,9 @@ void MainWindow::buildUi() {
   const int osmIdx = sourceChoice_->findData("osm");
   if (osmIdx >= 0) { const QSignalBlocker b(sourceChoice_); sourceChoice_->setCurrentIndex(osmIdx); syncSelection(); }
   if (hanoiPlanEnabled_) {
-   if (ga::isLikelyInHaLongArea(lat, lon) && hanoiPlanLayer_ != "halong_cvdd") {
-    setHanoiPlanning(true, QStringLiteral("halong_cvdd"), hanoiPlanOpacity_);
-   } else if (ga::isLikelyInHanoiArea(lat, lon) && hanoiPlanLayer_ == "halong_cvdd") {
-    setHanoiPlanning(true, QStringLiteral("qhpk"), hanoiPlanOpacity_);
+   const QString rec = ga::recommendedPlanningLayerForLocation(lat, lon, hanoiPlanLayer_);
+   if (rec != hanoiPlanLayer_) {
+    setHanoiPlanning(true, rec, hanoiPlanOpacity_);
    }
   }
   showToast(trText("Đã di chuyển tới ", "Jumped to ") + name, QColor("#131313"), 2000);
@@ -2780,15 +2823,23 @@ void MainWindow::buildUi() {
   markModified();
   showToast(trText("Đã cập nhật ranh khu đất (%1 m²)", "Updated plot boundary (%1 m²)").arg(qRound(plot_.areaM2())), QColor("#e11d48"), 1900);
  });
- connect(viewport_, &Viewport::model3dMoved, this, [this](int index, double x, double y) {
+ connect(viewport_, &Viewport::model3dTransformed, this, [this](int index, double x, double y, double z, double yawDeg) {
   if (index < 0 || index >= models3d_.size()) return;
   models3d_[index].x = x;
   models3d_[index].y = y;
-  if (model3dList_ && model3dList_->currentRow() != index) {
+  models3d_[index].z = z;
+  models3d_[index].yawDeg = yawDeg;
+  const bool rowChanged = (model3dList_ && model3dList_->currentRow() != index);
+  if (rowChanged) {
    const QSignalBlocker b(model3dList_);
    model3dList_->setCurrentRow(index);
+   syncModels3dUi();
+  } else {
+   if (m3dX_) { const QSignalBlocker bx(m3dX_); m3dX_->setValue(x); }
+   if (m3dY_) { const QSignalBlocker by(m3dY_); m3dY_->setValue(y); }
+   if (m3dZ_) { const QSignalBlocker bz(m3dZ_); m3dZ_->setValue(z); }
+   if (m3dYaw_) { const QSignalBlocker bw(m3dYaw_); m3dYaw_->setValue(yawDeg); }
   }
-  syncModels3dUi();
   if (viewport_->isSectionCutActive()) updateLiveSection();
   markModified();
  });
@@ -2808,7 +2859,7 @@ void MainWindow::buildUi() {
   else if (id == "explode") showToast(c.exploded ? trText("Đã bật Tách tầng 3D", "3D Exploded Stack enabled") : trText("Đã thu gọn các tầng 3D", "3D Exploded Stack collapsed"), QColor("#3b63fb"), 2000);
   else if (id == "grid") showToast(c.grid ? trText("Đã bật lưới tọa độ 100 m", "100 m grid enabled") : trText("Đã ẩn lưới tọa độ", "Coordinate grid hidden"), QColor("#64748b"), 1800);
   else if (id == "measure") showToast(viewport_->isMeasuring() ? trText("Thước đo (M): bấm nhiều điểm đo khoảng cách & diện tích", "Ruler (M): click points to measure distance & area") : trText("Đã tắt thước đo", "Ruler closed"), QColor("#0ea5e9"), 2200);
-  else if (id == "section") showToast(viewport_->isSectionCutActive() ? trText("Mặt cắt trực tiếp A–A': kéo 2 đầu A / A' ngay trên bản vẽ!", "Live Section A–A': drag A / A' handles directly on viewport!") : trText("Đã đóng mặt cắt trực tiếp", "Live Section closed"), QColor("#3b63fb"), 2400);
+  else if (id == "section") showToast(viewport_->isSectionCutActive() ? trText("Mặt cắt địa hình A–A': kéo 2 đầu A / A' ngay trên bản vẽ!", "Live Section A–A': drag A / A' handles directly on viewport!") : trText("Đã đóng mặt cắt trực tiếp", "Live Section closed"), QColor("#3b63fb"), 2400);
   else if (id == "sun") {
    syncSolarUi();
    showToast(c.solar.enabled ? trText("Nắng 3D · GPU PCF %1px đã bật", "Sun 3D · %1px GPU PCF enabled").arg(gfxConfig_.shadowMapSize) : trText("Đã tắt bóng đổ 3D", "3D shadows disabled"), QColor("#f59e0b"), 2200);
@@ -2954,7 +3005,7 @@ void MainWindow::setLanguage(bool en) {
  diagrams_->clear();
  for (const auto &row : QVector<QStringList>{
        {"context", "Bối cảnh tổng hợp", "Site context"}, {"figure", "Đặc–rỗng", "Figure–ground"},
-       {"footprint", "Dấu chân công trình", "Building footprints"}, {"height", "Chiều cao công trình", "Building height"},
+       {"footprint", "Mặt bằng khối công trình", "Building footprints"}, {"height", "Chiều cao công trình", "Building height"},
        {"floors", "Số tầng công trình", "Floor count"}, {"age", "Năm xây dựng", "Construction year"},
        {"use", "Công năng công trình", "Building use"}, {"roads", "Mạng giao thông", "Transport network"},
        {"walk", "Đường đi bộ", "Pedestrian routes"}, {"cycle", "Hạ tầng xe đạp", "Cycle infrastructure"},
@@ -3111,9 +3162,9 @@ void MainWindow::applyDiagram(const QString &id) {
  markModified();
  syncInspector(viewport_->selected());
  if (!ga::diagramAvailable(project_, id)) {
-  statusBar()->showMessage(trText("Chưa có lớp dữ liệu cần thiết cho sơ đồ này ở khu đất đang mở.", "No required data for this diagram."), 10000);
+  statusBar()->showMessage(trText("Chưa có lớp dữ liệu cần thiết cho Diagram này ở khu đất đang mở.", "No required data for this diagram."), 10000);
  } else if (diagramList_ && diagramList_->currentItem()) {
-  showToast(trText("Sơ đồ: ", "Diagram: ") + diagramList_->currentItem()->text(), QColor("#3b63fb"), 1900);
+  showToast(trText("Diagram: ", "Diagram: ") + diagramList_->currentItem()->text(), QColor("#3b63fb"), 1900);
  }
 }
 
@@ -3155,12 +3206,12 @@ void MainWindow::syncInspector(int index) {
   + locale.toString(quality["floor_estimate"].toInt()) + trText(" tầng · ", " floors · ")
   + locale.toString(quality["unknown_flat"].toInt()) + trText(" thiếu", " unknown"));
  if (index < 0 || index >= project_.features.size()) {
-  selectionText_->setText(trText("Bấm vào dấu chân công trình để xem thuộc tính.", "Click a building footprint to inspect attributes."));
+  selectionText_->setText(trText("Bấm vào mặt bằng công trình để xem thuộc tính.", "Click a building footprint to inspect attributes."));
  } else {
   const auto &f = project_.features[index];
   selectionText_->setText(f.tags["name"].toString(f.sourceId)
    + "\n" + trText("Công năng: ", "Use: ") + f.tags["building"].toString("—")
-   + "\n" + trText("Dấu chân: ", "Footprint: ") + locale.toString(f.area(), 'f', 1) + " m²"
+   + "\n" + trText("Diện tích đế: ", "Footprint: ") + locale.toString(f.area(), 'f', 1) + " m²"
    + "\n" + trText("Chiều cao: ", "Height: ") + (f.knownHeight()
       ? (locale.toString(f.height * unitMult, 'f', 1) + unitLbl + (f.heightSource == "smart_estimate" ? trText(" (ước tính thông minh)", " (smart est.)") : QString()))
       : trText("Chưa có · giữ phẳng", "Unknown · flat")));
@@ -3276,7 +3327,7 @@ void MainWindow::markModified() {
 }
 
 void MainWindow::syncTitle() {
- setWindowTitle((modified_ ? "● " : "") + project_.site.name + " — GroundAtlas Native 2.3.3");
+ setWindowTitle((modified_ ? "● " : "") + project_.site.name + " — GroundAtlas Native 2.4.0");
 }
 
 bool MainWindow::maybeSave() {
@@ -3422,6 +3473,7 @@ bool MainWindow::exportProjectKit(const QString &outputDir) {
  const ga::PlotDesign *pPtr = curPlot.active ? &curPlot : nullptr;
  const ga::MassingConfig *mPtr = (curPlot.active && curMass.enabled) ? &curMass : nullptr;
  const ga::TerrainGrid *dPtr = liveDem_.valid ? &liveDem_ : nullptr;
+ const ga::TerrainGrid *dPtr3d = (terrain3d_ && liveDem_.valid) ? &liveDem_ : nullptr;
  const QVector<ga::ImportedModel3D> *m3dPtr = models3d_.isEmpty() ? nullptr : &models3d_;
 
  bool ok = true;
@@ -3434,19 +3486,45 @@ bool MainWindow::exportProjectKit(const QString &outputDir) {
   ok &= secDlg.exportDxf(dir.filePath("04_Section_AA.dxf"));
  }
  ok &= ga::exportDxf(project_, layers_, pal, diagram_, dir.filePath("05_Site_Model_CAD.dxf"), pPtr, mPtr, dPtr, m3dPtr);
- ok &= ga::exportColladaDae(project_, layers_, pal, diagram_, dir.filePath("06_Site_Model_SketchUp.dae"), pPtr, mPtr, m3dPtr);
+ ok &= ga::exportColladaDae(project_, layers_, pal, diagram_, dir.filePath("06_Site_Model_SketchUp.dae"), pPtr, mPtr, m3dPtr, dPtr3d);
+ if (ga::sketchUpDirectExportAvailable()) {
+  QSettings skpSet(QStringLiteral("GroundAtlas"), QStringLiteral("Desktop"));
+  ga::SkpExportOptions skpOpts;
+  skpOpts.treeLibraryPath = skpSet.value(QStringLiteral("skp/treeLibraryPath")).toString();
+  skpOpts.vehicleLibraryPath = skpSet.value(QStringLiteral("skp/vehicleLibraryPath")).toString();
+  skpOpts.entourageLibraryPath = skpSet.value(QStringLiteral("skp/entourageLibraryPath")).toString();
+  skpOpts.treeScale = skpSet.value(QStringLiteral("skp/treeScale"), 1.0).toDouble();
+  skpOpts.entourageScale = skpSet.value(QStringLiteral("skp/entourageScale"), 1.0).toDouble();
+  skpOpts.randomTreeRotation = skpSet.value(QStringLiteral("skp/randomTreeRotation"), true).toBool();
+  skpOpts.pastelTreeColors = skpSet.value(QStringLiteral("skp/pastelTreeColors"), true).toBool();
+  skpOpts.architecturalDetails = skpSet.value(QStringLiteral("skp/architecturalDetails"), true).toBool();
+  skpOpts.streetTrees = skpSet.value(QStringLiteral("skp/streetTrees"), true).toBool();
+  skpOpts.antiZFighting = skpSet.value(QStringLiteral("skp/antiZFighting"), true).toBool();
+  skpOpts.geoLocationShadows = skpSet.value(QStringLiteral("skp/geoLocationShadows"), true).toBool();
+  skpOpts.includePresetScenes = skpSet.value(QStringLiteral("skp/includePresetScenes"), true).toBool();
+  skpOpts.includeEntourage = skpSet.value(QStringLiteral("skp/includeEntourage"), true).toBool();
+  if (viewport_) {
+   const auto curSol = viewport_->camera().solar;
+   skpOpts.solarHour = curSol.enabled ? curSol.hour : 15.5;
+   skpOpts.solarDayOfYear = curSol.dayOfYear;
+  }
+  skpOpts.groupEachBuilding = skpSet.value(QStringLiteral("skp/groupEachBuilding"), true).toBool();
+  skpOpts.includeTerrain = terrain3d_;
+  skpOpts.openAfterExport = false;
+  ga::exportSketchUpSkp(project_, layers_, pal, diagram_, dir.filePath("06_Site_Model_SketchUp.skp"), skpOpts, pPtr, mPtr, dPtr, m3dPtr);
+ }
  ok &= ga::exportSiteReportPdf(project_, layers_, pal, ga::appDataPath("climate.json"), ga::appDataPath("environment"), english_, dir.filePath("07_Site_Report_A3.pdf"), pPtr, mPtr);
  ok &= viewport_->exportSunTimelapseGif(dir.filePath("08_Sun_Timelapse.gif"), 720, 450, 20, 9);
  return ok;
 }
 
 void MainWindow::exportFile(const QString &kind) {
- if (!requireProFeature("Xuất file sản xuất (CAD / SketchUp / 4K / PDF / GIF / Bộ 8 tệp)",
-                        "Production Exports (CAD / SketchUp / 4K / PDF / GIF / 8-File Kit)")) {
-  return;
- }
  if (project_.features.isEmpty()) {
   QMessageBox::information(this, "GroundAtlas", trText("Mở dữ liệu trước khi xuất.", "Load data before exporting."));
+  return;
+ }
+ if (!requireProExportFeature("Xuất file sản xuất (CAD / SketchUp / 4K / PDF / GIF / Bộ 8 tệp)",
+                              "Production Exports (CAD / SketchUp / 4K / PDF / GIF / 8-File Kit)", kind)) {
   return;
  }
  const auto pal = ga::paletteFor(project_.style);
@@ -3455,6 +3533,7 @@ void MainWindow::exportFile(const QString &kind) {
  const ga::PlotDesign *pPtr = curPlot.active ? &curPlot : nullptr;
  const ga::MassingConfig *mPtr = (curPlot.active && curMass.enabled) ? &curMass : nullptr;
  const ga::TerrainGrid *dPtr = liveDem_.valid ? &liveDem_ : nullptr;
+ const ga::TerrainGrid *dPtr3d = (terrain3d_ && liveDem_.valid) ? &liveDem_ : nullptr;
  const QVector<ga::ImportedModel3D> *m3dPtr = models3d_.isEmpty() ? nullptr : &models3d_;
 
  if (kind == "project-kit") {
@@ -3512,10 +3591,220 @@ void MainWindow::exportFile(const QString &kind) {
   return;
  }
  if (kind == "skp") {
+  QSettings skpSet(QStringLiteral("GroundAtlas"), QStringLiteral("Desktop"));
+  ga::SkpExportOptions opts;
+  opts.treeLibraryPath = skpSet.value(QStringLiteral("skp/treeLibraryPath")).toString();
+  opts.vehicleLibraryPath = skpSet.value(QStringLiteral("skp/vehicleLibraryPath")).toString();
+  opts.entourageLibraryPath = skpSet.value(QStringLiteral("skp/entourageLibraryPath")).toString();
+  opts.treeScale = skpSet.value(QStringLiteral("skp/treeScale"), 1.0).toDouble();
+  opts.entourageScale = skpSet.value(QStringLiteral("skp/entourageScale"), 1.0).toDouble();
+  opts.randomTreeRotation = skpSet.value(QStringLiteral("skp/randomTreeRotation"), true).toBool();
+  opts.pastelTreeColors = skpSet.value(QStringLiteral("skp/pastelTreeColors"), true).toBool();
+  opts.architecturalDetails = skpSet.value(QStringLiteral("skp/architecturalDetails"), true).toBool();
+  opts.streetTrees = skpSet.value(QStringLiteral("skp/streetTrees"), true).toBool();
+  opts.antiZFighting = skpSet.value(QStringLiteral("skp/antiZFighting"), true).toBool();
+  opts.geoLocationShadows = skpSet.value(QStringLiteral("skp/geoLocationShadows"), true).toBool();
+  opts.includePresetScenes = skpSet.value(QStringLiteral("skp/includePresetScenes"), true).toBool();
+  opts.includeEntourage = skpSet.value(QStringLiteral("skp/includeEntourage"), true).toBool();
+  if (viewport_) {
+   const auto curSol = viewport_->camera().solar;
+   opts.solarHour = curSol.enabled ? curSol.hour : 15.5;
+   opts.solarDayOfYear = curSol.dayOfYear;
+  }
+  opts.groupEachBuilding = skpSet.value(QStringLiteral("skp/groupEachBuilding"), true).toBool();
+  opts.includeTerrain = terrain3d_;
+  opts.openAfterExport = skpSet.value(QStringLiteral("skp/openAfterExport"), true).toBool();
+
+  const bool directApi = ga::sketchUpDirectExportAvailable();
+  if (directApi) {
+   QDialog dlg(this);
+   dlg.setWindowTitle(trText("Xuất SketchUp gốc (.SKP) · Tag sạch & Thư viện riêng", "Native SketchUp (.SKP) Export · Clean Tags & Custom Library"));
+   dlg.setMinimumWidth(520);
+   auto *lay = new QVBoxLayout(&dlg);
+   lay->setContentsMargins(16, 16, 16, 16);
+   lay->setSpacing(10);
+
+   auto *intro = new QLabel(trText(
+    "<b>Xuất trực tiếp file .SKP nhị phân chuẩn mét (1:1)</b> qua SketchUpAPI.dll — gộp sạch giao lộ đường, bó vỉa +15 cm, kè mặt nước -80 cm, chia sẵn Tag: "
+    "<code>GA_CongTrinh</code>, <code>GA_ChiPhanTang</code>, <code>GA_GiaoThong</code>, <code>GA_ViaHe</code>, <code>GA_MatNuoc</code>, <code>GA_CayXanh</code>, <code>GA_DiaHinh</code>, <code>GA_PhuongAn</code>, <code>GA_MoHinh3D</code>.",
+    "<b>Native metric (1:1) binary .SKP export</b> via SketchUpAPI.dll — merged road intersections, +15 cm curbs, -80 cm water quays, organized Tags: "
+    "<code>GA_CongTrinh</code>, <code>GA_ChiPhanTang</code>, <code>GA_GiaoThong</code>, <code>GA_ViaHe</code>, <code>GA_MatNuoc</code>, <code>GA_CayXanh</code>, <code>GA_DiaHinh</code>, <code>GA_PhuongAn</code>, <code>GA_MoHinh3D</code>."), &dlg);
+   intro->setWordWrap(true);
+   lay->addWidget(intro);
+
+   auto makeLibRow = [&](const QString &title, const QString &hint, const QString &initial, double initScale,
+                         QLineEdit *&editOut, QDoubleSpinBox *&scaleOut, bool withScale = true) {
+    auto *lbl = new QLabel(title, &dlg);
+    lbl->setStyleSheet("font-weight: 600;");
+    lay->addWidget(lbl);
+    auto *row = new QHBoxLayout();
+    row->setSpacing(6);
+    editOut = new QLineEdit(initial, &dlg);
+    editOut->setPlaceholderText(hint);
+    auto *pickDir = new QPushButton(trText("Thư mục…", "Folder…"), &dlg);
+    auto *pickFile = new QPushButton(trText("Chọn .skp…", "File…"), &dlg);
+    auto *clearBtn = new QPushButton(trText("Xóa", "Clear"), &dlg);
+    row->addWidget(editOut, 1);
+    row->addWidget(pickDir);
+    row->addWidget(pickFile);
+    row->addWidget(clearBtn);
+    lay->addLayout(row);
+
+    if (withScale) {
+     auto *scRow = new QHBoxLayout();
+     scRow->addWidget(new QLabel(trText("Tỉ lệ scale Component:", "Component scale:"), &dlg));
+     scaleOut = new QDoubleSpinBox(&dlg);
+     scaleOut->setRange(0.05, 25.0);
+     scaleOut->setDecimals(2);
+     scaleOut->setSingleStep(0.1);
+     scaleOut->setValue(initScale);
+     scaleOut->setSuffix(QStringLiteral("×"));
+     scRow->addWidget(scaleOut);
+     scRow->addStretch();
+     lay->addLayout(scRow);
+    }
+
+    connect(pickDir, &QPushButton::clicked, &dlg, [&dlg, editOut, this] {
+     const QString d = QFileDialog::getExistingDirectory(&dlg, trText("Chọn thư mục chứa thư viện file .skp", "Select folder of .skp component files"), editOut->text());
+     if (!d.isEmpty()) editOut->setText(QDir::toNativeSeparators(d));
+    });
+    connect(pickFile, &QPushButton::clicked, &dlg, [&dlg, editOut, this] {
+     const QString f = QFileDialog::getOpenFileName(&dlg, trText("Chọn file Component SketchUp (.skp)", "Select SketchUp Component (.skp)"), editOut->text(), "SketchUp (*.skp)");
+     if (!f.isEmpty()) editOut->setText(QDir::toNativeSeparators(f));
+    });
+    connect(clearBtn, &QPushButton::clicked, &dlg, [editOut] { editOut->clear(); });
+   };
+
+   QLineEdit *treeEdit = nullptr, *vehEdit = nullptr, *entEdit = nullptr;
+   QDoubleSpinBox *treeScaleSpin = nullptr, *vehScaleUnused = nullptr, *entScaleSpin = nullptr;
+   makeLibRow(
+    trText("Thư viện Cây xanh 2D / 3D (mặc định dùng sẵn 29 mẫu cây 2D Face-Me · hoặc chọn bộ .skp riêng)",
+           "2D / 3D Tree .SKP Library (built-in 29 Face-Me 2D trees by default · or pick your own .skp)"),
+    trText("Bỏ trống = dùng sẵn 29 cây 2D Face-Me pastel · hoặc trỏ thư mục / file .skp khác…", "Leave blank = built-in 29 pastel 2D Face-Me trees · or pick custom .skp…"),
+    opts.treeLibraryPath, opts.treeScale, treeEdit, treeScaleSpin);
+
+   makeLibRow(
+    trText("Thư viện Ô tô Low-Poly (mặc định dùng sẵn Mitsubishi Lancer tối ưu poly · tự đổi màu · bỏ đường chật)",
+           "Low-Poly Cars .SKP Library (built-in optimized Mitsubishi Lancer · random colors · wide roads only)"),
+    trText("Bỏ trống = dùng sẵn Mitsubishi Lancer tối ưu poly · hoặc trỏ file catalog / thư mục .skp riêng…", "Leave blank = built-in optimized car · or pick custom car .skp catalog…"),
+    opts.vehicleLibraryPath, opts.entourageScale, vehEdit, vehScaleUnused, false);
+
+   makeLibRow(
+    trText("Thư viện Người 2D / Low-Poly (mặc định dùng sẵn 20 mẫu người 2D Face-Me tối ưu poly · hoặc chọn bộ .skp riêng)",
+           "2D / Low-Poly People .SKP Library (built-in 20 optimized 2D Face-Me people · or pick custom .skp)"),
+    trText("Bỏ trống = dùng sẵn 20 người 2D Face-Me tối ưu poly · hoặc trỏ file .skp riêng…", "Leave blank = built-in 20 optimized 2D Face-Me people · or pick custom .skp…"),
+    opts.entourageLibraryPath, opts.entourageScale, entEdit, entScaleSpin);
+
+   auto *antiZfChk = new QCheckBox(trText("Khối đặc sa bàn + chống trùng mặt (đế dày, bồn cỏ, khe 1,5 cm, ước lượng nhà thiếu tầng)", "Solid plinth + anti-Z-fighting (thick slabs, 1.5 cm party-wall gap, estimate missing heights)"), &dlg);
+   antiZfChk->setChecked(opts.antiZFighting);
+   lay->addWidget(antiZfChk);
+
+   auto *scenesChk = new QCheckBox(trText("Tạo sẵn 5 Scene góc nhìn (Phối cảnh, Trục đo, Mặt bằng, Mắt người, Diagram) + nền trắng sạch", "Create 5 preset architectural Scenes + clean gallery-white background style"), &dlg);
+   scenesChk->setChecked(opts.includePresetScenes);
+   lay->addWidget(scenesChk);
+
+   auto *entChk = new QCheckBox(trText("Rải ô tô low-poly trên làn đường & người trên vỉa hè/công viên (GA_XeCo, GA_Nguoi_TienIch)", "Scatter low-poly cars on road lanes & scale people on sidewalks/parks (GA_XeCo, GA_Nguoi_TienIch)"), &dlg);
+   entChk->setChecked(opts.includeEntourage);
+   lay->addWidget(entChk);
+
+   auto *pastelTreeChk = new QCheckBox(trText("Tô cây xanh tông Pastel ngẫu nhiên (3 sắc xanh dịu hài hòa + thân gỗ nâu nhạt)", "Pastel tree palette (3 harmonious random soft-green shades + warm taupe trunk)"), &dlg);
+   pastelTreeChk->setChecked(opts.pastelTreeColors);
+   lay->addWidget(pastelTreeChk);
+
+   auto *archDetChk = new QCheckBox(trText("Tường chắn mái (Parapet) + chỉ phân tầng 3,3 m (bật/tắt riêng qua Tag GA_ChiPhanTang)", "Roof parapets (buildings >= 9 m) + toggleable 3.3 m floor lines (Tag GA_ChiPhanTang)"), &dlg);
+   archDetChk->setChecked(opts.architecturalDetails);
+   lay->addWidget(archDetChk);
+
+   auto *streetTreeChk = new QCheckBox(trText("Tự rải hàng cây 2D vỉa hè dọc đường lớn (tự tránh công trình, mặt đường & mặt nước)", "Auto-scatter 2D avenue trees along major sidewalks (avoids buildings, roads & water)"), &dlg);
+   streetTreeChk->setChecked(opts.streetTrees);
+   lay->addWidget(streetTreeChk);
+
+   auto *geoShadowChk = new QCheckBox(trText("Gắn tọa độ thật & bật góc nắng đổ bóng sẵn trong SketchUp (Geo-location + Shadows)", "Bake true site Geo-location & Solar Shadows directly into SketchUp (ShadowInfo)"), &dlg);
+   geoShadowChk->setChecked(opts.geoLocationShadows);
+   lay->addWidget(geoShadowChk);
+
+   auto *randRotChk = new QCheckBox(trText("Xoay ngẫu nhiên góc cây 3D/mặt bằng (cây 2D Face-Me tự giữ thẳng camera)", "Randomize yaw for 3D/plan trees (2D Face-Me trees auto-align to camera)"), &dlg);
+   randRotChk->setChecked(opts.randomTreeRotation);
+   lay->addWidget(randRotChk);
+
+   auto *grpBldChk = new QCheckBox(trText("Tách riêng từng công trình thành Group (chọn/xóa/Push-Pull từng nhà)", "Group each building separately (1-click Push/Pull & delete)"), &dlg);
+   grpBldChk->setChecked(opts.groupEachBuilding);
+   lay->addWidget(grpBldChk);
+
+   auto *openChk = new QCheckBox(trText("Mở ngay trong SketchUp sau khi lưu xong", "Open in SketchUp immediately after saving"), &dlg);
+   openChk->setChecked(opts.openAfterExport);
+   lay->addWidget(openChk);
+
+   auto *btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+   btns->button(QDialogButtonBox::Ok)->setText(trText("Chọn nơi lưu & Xuất .SKP", "Save & Export .SKP"));
+   btns->button(QDialogButtonBox::Cancel)->setText(trText("Hủy", "Cancel"));
+   connect(btns, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+   connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+   lay->addWidget(btns);
+
+   if (dlg.exec() != QDialog::Accepted) return;
+
+   opts.treeLibraryPath = treeEdit->text().trimmed();
+   opts.vehicleLibraryPath = vehEdit->text().trimmed();
+   opts.entourageLibraryPath = entEdit->text().trimmed();
+   opts.treeScale = treeScaleSpin->value();
+   opts.entourageScale = entScaleSpin->value();
+   opts.antiZFighting = antiZfChk->isChecked();
+   opts.includePresetScenes = scenesChk->isChecked();
+   opts.includeEntourage = entChk->isChecked();
+   opts.pastelTreeColors = pastelTreeChk->isChecked();
+   opts.architecturalDetails = archDetChk->isChecked();
+   opts.streetTrees = streetTreeChk->isChecked();
+   opts.geoLocationShadows = geoShadowChk->isChecked();
+   opts.randomTreeRotation = randRotChk->isChecked();
+   opts.groupEachBuilding = grpBldChk->isChecked();
+   opts.openAfterExport = openChk->isChecked();
+
+   skpSet.setValue(QStringLiteral("skp/treeLibraryPath"), opts.treeLibraryPath);
+   skpSet.setValue(QStringLiteral("skp/vehicleLibraryPath"), opts.vehicleLibraryPath);
+   skpSet.setValue(QStringLiteral("skp/entourageLibraryPath"), opts.entourageLibraryPath);
+   skpSet.setValue(QStringLiteral("skp/treeScale"), opts.treeScale);
+   skpSet.setValue(QStringLiteral("skp/entourageScale"), opts.entourageScale);
+   skpSet.setValue(QStringLiteral("skp/antiZFighting"), opts.antiZFighting);
+   skpSet.setValue(QStringLiteral("skp/includePresetScenes"), opts.includePresetScenes);
+   skpSet.setValue(QStringLiteral("skp/includeEntourage"), opts.includeEntourage);
+   skpSet.setValue(QStringLiteral("skp/pastelTreeColors"), opts.pastelTreeColors);
+   skpSet.setValue(QStringLiteral("skp/architecturalDetails"), opts.architecturalDetails);
+   skpSet.setValue(QStringLiteral("skp/streetTrees"), opts.streetTrees);
+   skpSet.setValue(QStringLiteral("skp/geoLocationShadows"), opts.geoLocationShadows);
+   skpSet.setValue(QStringLiteral("skp/randomTreeRotation"), opts.randomTreeRotation);
+   skpSet.setValue(QStringLiteral("skp/groupEachBuilding"), opts.groupEachBuilding);
+   skpSet.setValue(QStringLiteral("skp/openAfterExport"), opts.openAfterExport);
+  }
+
   const QString file = QFileDialog::getSaveFileName(this, trText("Lưu mô hình SketchUp (.skp)", "Save SketchUp Model (.skp)"), project_.site.name + ".skp", "SketchUp (*.skp)");
   if (file.isEmpty()) return;
+
+  if (directApi) {
+   QApplication::setOverrideCursor(Qt::WaitCursor);
+   ga::SkpExportSummary sum;
+   const bool ok = ga::exportSketchUpSkp(project_, layers_, pal, diagram_, file, opts, pPtr, mPtr, dPtr, m3dPtr, &sum);
+   QApplication::restoreOverrideCursor();
+   if (ok) {
+    QString detail = trText("Đã xuất .SKP chuẩn Render: %1 công trình", "Exported Render-Ready .SKP: %1 buildings").arg(sum.buildings);
+    if (sum.parapetsBuilt > 0) detail += trText(" (%1 parapet)", " (%1 parapets)").arg(sum.parapetsBuilt);
+    if (sum.clearedPlotBuildings > 0) detail += trText(" · %1 nhà giải tỏa", " · %1 plot cutout").arg(sum.clearedPlotBuildings);
+    detail += trText(" · %1 cây", " · %1 trees").arg(sum.treesInstanced);
+    if (sum.carsInstanced > 0) detail += trText(" · %1 ô tô", " · %1 cars").arg(sum.carsInstanced);
+    if (sum.peopleInstanced > 0) detail += trText(" · %1 người", " · %1 people").arg(sum.peopleInstanced);
+    if (sum.scenesCreated > 0) detail += trText(" · %1 Scene", " · %1 Scenes").arg(sum.scenesCreated);
+    detail += QStringLiteral(" · %1 Tag").arg(sum.tagsCreated.size());
+    statusBar()->showMessage(detail, 9000);
+    showToast(detail, QColor("#16a34a"), 3600);
+    return;
+   }
+   QMessageBox::warning(this, "GroundAtlas", trText("Không ghi trực tiếp được .skp:\n", "Direct .skp export failed:\n") + sum.error);
+   return;
+  }
+
+  // Fallback on machines without SketchUpAPI.dll: export metric .dae + optional Ruby bridge
   const QString dae = file.left(file.size() - 4) + ".dae";
-  if (!ga::exportColladaDae(project_, layers_, pal, diagram_, dae, pPtr, mPtr, m3dPtr)) { QMessageBox::warning(this, "GroundAtlas", trText("Không ghi được tệp .dae.", "Could not write .dae.")); return; }
+  if (!ga::exportColladaDae(project_, layers_, pal, diagram_, dae, pPtr, mPtr, m3dPtr, dPtr3d)) { QMessageBox::warning(this, "GroundAtlas", trText("Không ghi được tệp .dae.", "Could not write .dae.")); return; }
   QString err;
   if (!ga::openInSketchUpWithSkpSave(dae, file, &err)) QMessageBox::information(this, "GroundAtlas", trText("Đã xuất .dae chuẩn mét.\n", "Exported metric .dae.\n") + err);
   else statusBar()->showMessage(trText("Đang mở SketchUp để nhập & lưu: ", "Launching SketchUp to save: ") + QFileInfo(file).fileName(), 8000);
@@ -3525,13 +3814,13 @@ void MainWindow::exportFile(const QString &kind) {
   const QString file = QFileDialog::getSaveFileName(this, trText("Lưu mô hình Blender (.blend)", "Save Blender Model (.blend)"), project_.site.name + ".blend", "Blender (*.blend)");
   if (file.isEmpty()) return;
   const QString glb = file.left(file.size() - 6) + ".glb";
-  if (!ga::exportGlb(project_, layers_, pal, diagram_, glb, pPtr, mPtr, m3dPtr)) { QMessageBox::warning(this, "GroundAtlas", trText("Không ghi được .glb.", "Could not write .glb.")); return; }
+  if (!ga::exportGlb(project_, layers_, pal, diagram_, glb, pPtr, mPtr, m3dPtr, dPtr3d)) { QMessageBox::warning(this, "GroundAtlas", trText("Không ghi được .glb.", "Could not write .glb.")); return; }
   QApplication::setOverrideCursor(Qt::WaitCursor);
   QString err;
   const bool ok = ga::convertGlbToBlendNative(glb, file, true, &err);
   QApplication::restoreOverrideCursor();
   if (!ok) QMessageBox::warning(this, "GroundAtlas", trText("Đã xuất .glb nhưng chưa chạy được Blender:\n", "Exported .glb, Blender error:\n") + err);
-  else statusBar()->showMessage(trText("Đã tạo & mở file Blender thật: ", "Created & opened .blend: ") + QFileInfo(file).fileName(), 8000);
+  else statusBar()->showMessage(trText("Đã tạo & mở file Blender thật (5 Collection + Nishita Sky + 3 Camera): ", "Created & opened .blend (5 Collections + Nishita Sky + 3 Cameras): ") + QFileInfo(file).fileName(), 8000);
   return;
  }
  if (kind == "autocad") {
@@ -3575,13 +3864,21 @@ void MainWindow::exportFile(const QString &kind) {
   map_->finishInteraction();
   viewport_->finishInteraction();
   ok = geographic_ ? map_->grabFramebuffer().save(file, "PNG") : viewport_->grabFramebuffer().save(file, "PNG");
- } else if (kind == "svg" || kind == "pdf") ok = viewport_->exportVector(file, kind == "pdf");
- else if (kind == "obj") ok = viewport_->exportObj(file);
- else if (kind == "dxf") ok = ga::exportDxf(project_, layers_, pal, diagram_, file, pPtr, mPtr, dPtr, m3dPtr);
- else if (kind == "dae") ok = ga::exportColladaDae(project_, layers_, pal, diagram_, file, pPtr, mPtr, m3dPtr);
- else if (kind == "glb") ok = ga::exportGlb(project_, layers_, pal, diagram_, file, pPtr, mPtr, m3dPtr);
- else if (kind == "stl") ok = ga::exportStl(project_, layers_, pal, diagram_, file, pPtr, mPtr, m3dPtr);
- else {
+ } else if (kind == "svg") {
+  ok = ga::exportLayeredSvg(project_, layers_, pal, diagram_, file, pPtr, mPtr, dPtr, english_);
+ } else if (kind == "pdf") {
+  ok = viewport_->exportVector(file, true);
+ } else if (kind == "obj") {
+  ok = ga::exportObjWithMtl(project_, layers_, pal, diagram_, file, pPtr, mPtr, m3dPtr, dPtr3d);
+ } else if (kind == "dxf") {
+  ok = ga::exportDxf(project_, layers_, pal, diagram_, file, pPtr, mPtr, dPtr, m3dPtr);
+ } else if (kind == "dae") {
+  ok = ga::exportColladaDae(project_, layers_, pal, diagram_, file, pPtr, mPtr, m3dPtr, dPtr3d);
+ } else if (kind == "glb") {
+  ok = ga::exportGlb(project_, layers_, pal, diagram_, file, pPtr, mPtr, m3dPtr, dPtr3d);
+ } else if (kind == "stl") {
+  ok = ga::exportStl(project_, layers_, pal, diagram_, file, pPtr, mPtr, m3dPtr, dPtr3d, 200.0);
+ } else {
   QSaveFile out(file);
   if (out.open(QIODevice::WriteOnly)) {
    const auto bytes = QJsonDocument(project_.geoJson()).toJson();
@@ -3590,9 +3887,13 @@ void MainWindow::exportFile(const QString &kind) {
  }
  if (!ok) QMessageBox::warning(this, "GroundAtlas", trText("Không ghi được tệp xuất.", "Could not write export file."));
  else {
-  const QString msg = trText("Đã xuất: ", "Exported: ") + QFileInfo(file).fileName();
-  statusBar()->showMessage(msg, 5000);
-  showToast(msg, QColor("#16a34a"), 2400);
+  QString msg = trText("Đã xuất: ", "Exported: ") + QFileInfo(file).fileName();
+  if (kind == "obj") msg += trText(" (+ tệp vật liệu .mtl đi kèm)", " (+ companion .mtl)");
+  else if (kind == "stl") msg += trText(" (sa bàn kín nước chuẩn 200 mm · Z=0)", " (watertight 200 mm print bed · Z=0)");
+  else if (kind == "svg") msg += trText(" (12 lớp Illustrator / Figma)", " (12 Illustrator / Figma layers)");
+  else if (kind == "glb") msg += trText(" (tách lớp GA_* + vật liệu PBR)", " (GA_* nodes + PBR materials)");
+  statusBar()->showMessage(msg, 6000);
+  showToast(msg, QColor("#16a34a"), 2800);
  }
 }
 
@@ -3665,9 +3966,11 @@ void MainWindow::showStyleGallery() {
 }
 
 void MainWindow::showExportStudio() {
- if (!requireProFeature("Xưởng Xuất File Pro (CAD / 3D / 4K / Bộ 8 tệp)",
-                        "Pro Export Studio (CAD / 3D / 4K / 8-File Kit)")) {
-  return;
+ const bool canOpen = license_ && (license_->isPro() || license_->exportCreditsRemaining() > 0);
+ if (!canOpen) {
+  showLicenseDialog(trText("Xưởng Xuất File Pro (CAD / 3D / 4K / Bộ 8 tệp)",
+                           "Pro Export Studio (CAD / 3D / 4K / 8-File Kit)"));
+  if (!license_ || (!license_->isPro() && license_->exportCreditsRemaining() <= 0)) return;
  }
  ExportStudioDialog dlg(project_.site.name, english_, [this](const QString &kind) { exportFile(kind); }, this);
  dlg.exec();
@@ -3684,7 +3987,7 @@ void MainWindow::showUpdateDialog(bool userInitiated) {
  if (!license_) return;
  if (userInitiated) license_->bootstrap();
  const auto &off = license_->offer();
- const QString curVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.3.3") : QCoreApplication::applicationVersion();
+ const QString curVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.4.0") : QCoreApplication::applicationVersion();
  const bool hasUpdate = off.isUpdateAvailable(curVer);
 
  if (!hasUpdate) {
@@ -3732,10 +4035,33 @@ bool MainWindow::requireProFeature(const QString &viName, const QString &enName)
  return license_ && license_->isPro();
 }
 
+bool MainWindow::requireProExportFeature(const QString &viName, const QString &enName, const QString &kind) {
+ if (license_ && license_->isPro()) return true;
+ if (license_ && license_->exportCreditsRemaining() > 0) {
+  QString msg;
+  if (license_->consumeExportCreditBlocking(kind, &msg)) {
+   if (statusBar()) statusBar()->showMessage(msg, 6000);
+   syncLicenseUi();
+   return true;
+  }
+ }
+ showLicenseDialog(trText(viName.toUtf8().constData(), enName.toUtf8().constData()));
+ if (license_ && license_->isPro()) return true;
+ if (license_ && license_->exportCreditsRemaining() > 0) {
+  QString msg;
+  if (license_->consumeExportCreditBlocking(kind, &msg)) {
+   if (statusBar()) statusBar()->showMessage(msg, 6000);
+   syncLicenseUi();
+   return true;
+  }
+ }
+ return false;
+}
+
 void MainWindow::syncLicenseUi() {
  if (!licensePillBtn_ || !license_) return;
  const auto &off = license_->offer();
- const QString curVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.3.3") : QCoreApplication::applicationVersion();
+ const QString curVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.4.0") : QCoreApplication::applicationVersion();
  const bool hasUpdate = off.isUpdateAvailable(curVer);
  if (updatePillBtn_) {
   updatePillBtn_->setVisible(hasUpdate);
@@ -3858,7 +4184,7 @@ void MainWindow::copySystemDiagnostics() {
 void MainWindow::sendCompatTelemetry(const QString &fallbackReason, int glError) {
  if (!ga::shouldPersistPreferences(dataDirectory_) || !license_) return;
  const bool isEvent = !fallbackReason.isEmpty() || glError != 0;
- const QString appVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.3.3") : QCoreApplication::applicationVersion();
+ const QString appVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.4.0") : QCoreApplication::applicationVersion();
  if (!isEvent) {
   if (compatTelemetrySent_) return;
   QSettings s("GroundAtlas", "GroundAtlasDesktop");
@@ -3964,7 +4290,7 @@ void MainWindow::redoAction() {
 
 void MainWindow::showCommandPalette() {
  QVector<CommandPaletteDialog::Entry> entries;
- const QString catTool = trText("Lệnh", "Command"), catStyle = trText("Phong cách", "Style"), catDiag = trText("Sơ đồ", "Diagram");
+ const QString catTool = trText("Lệnh", "Command"), catStyle = trText("Phong cách", "Style"), catDiag = trText("Diagram", "Diagram");
  entries.append({trText("QH Chung Hà Nội 2045 · Metro & Hạ tầng (1/25.000)", "Hanoi Master Plan 2045 · Metro & Corridors (1:25k)"), "QĐ 1668", catTool, "quy hoach tuong lai ha noi metro 2045 qhc 1668", [this] { applyFuturePlanning("qhc-2045"); }});
  entries.append({trText("QH Phân khu · Sử dụng đất TT 04/2022 (1/2.000)", "Zoning Plan · TT 04/2022 Land Use (1:2k)"), "TT 04/2022", catTool, "quy hoach phan khu su dung dat qhpk 2000 tt04", [this] { applyFuturePlanning("qhpk-2000"); }});
  entries.append({trText("QH Chi tiết · Khung tầng cao 3D (1/500)", "Detailed Plan · 3D Height Envelope (1:500)"), "3D Envelope", catTool, "quy hoach chi tiet khung tang cao 3d 500 qhct", [this] { applyFuturePlanning("qhct-500"); }});
@@ -3983,11 +4309,15 @@ void MainWindow::showCommandPalette() {
  entries.append({trText("Xuất SketchUp (.SKP thật)", "Export Native SketchUp (.SKP)"), "3D Bridge", catTool, "export sketchup skp dae", [this] { exportFile("skp"); }});
  entries.append({trText("Xuất Blender (.BLEND thật)", "Export Native Blender (.BLEND)"), "3D Bridge", catTool, "export blender blend glb", [this] { exportFile("blend"); }});
  entries.append({trText("Xuất AutoCAD (.DXF)", "Export AutoCAD (.DXF)"), "CAD", catTool, "export autocad dxf", [this] { exportFile("autocad"); }});
- entries.append({trText("Mở Mặt cắt Studio đầy đủ", "Open Full Section Studio"), "Ctrl+K", catTool, "section mat cat studio", [this] { showSection(); }});
- entries.append({trText("Bật / Tắt Mặt cắt trực tiếp A–A' trên Viewport", "Toggle Live Section Cut A–A'"), "Cut A-A'", catTool, "live section mat cat truc tiep a-a", [this] { if (geographic_) showArchitecturalView(viewport_->camera()); viewport_->setSectionCutActive(!viewport_->isSectionCutActive()); }});
+ entries.append({trText("Xuất Wavefront 3D (.OBJ + .MTL · Rhino/3dsMax)", "Export Wavefront 3D (.OBJ + .MTL · Rhino/3dsMax)"), "OBJ+MTL", catTool, "export obj mtl rhino 3dsmax c4d revit", [this] { exportFile("obj"); }});
+ entries.append({trText("Xuất glTF 2.0 PBR (.GLB · Lumion/D5/Twinmotion)", "Export PBR glTF 2.0 (.GLB · Lumion/D5/Twinmotion)"), "GLB PBR", catTool, "export glb gltf lumion d5 twinmotion unreal", [this] { exportFile("glb"); }});
+ entries.append({trText("Xuất Vector phân lớp (.SVG · Illustrator/Figma)", "Export Layered Vector (.SVG · Illustrator/Figma)"), "SVG 12L", catTool, "export svg vector illustrator figma", [this] { exportFile("svg"); }});
+ entries.append({trText("Xuất In 3D sa bàn 200 mm (.STL)", "Export 200 mm 3D Print Maquette (.STL)"), "STL 3D", catTool, "export stl 3d print sa ban maquette", [this] { exportFile("stl"); }});
+ entries.append({trText("Mở cửa sổ Mặt cắt địa hình", "Open Full Section Studio"), "Ctrl+K", catTool, "section mat cat studio", [this] { showSection(); }});
+ entries.append({trText("Bật / Tắt Mặt cắt địa hình A–A' trên bản vẽ", "Toggle Live Section Cut A–A'"), "Cut A-A'", catTool, "live section mat cat truc tiep a-a", [this] { if (geographic_) showArchitecturalView(viewport_->camera()); viewport_->setSectionCutActive(!viewport_->isSectionCutActive()); }});
  entries.append({trText("Đổi Giao diện Sáng / Tối", "Toggle Light / Dark Theme"), "Theme", catTool, "dark light toi sang giao dien", [this] { setDarkTheme(!darkTheme_); persistPreferences(); }});
  entries.append({trText("Quản lý Bản quyền (Per-Seat) & Kích hoạt Key", "License & Per-Seat Activation"), "PRO 2.x", catTool, "license key pro seat ban quyen kich hoat", [this] { showLicenseDialog(); }});
- entries.append({trText("Kiểm tra bản cập nhật mới", "Check for Updates"), "v2.3.3", catTool, "update cap nhat phien ban moi", [this] { showUpdateDialog(true); }});
+ entries.append({trText("Kiểm tra bản cập nhật mới", "Check for Updates"), "v2.4.0", catTool, "update cap nhat phien ban moi", [this] { showUpdateDialog(true); }});
  entries.append({trText("Giấy phép Nguồn mở & Dữ liệu", "Open-Source & Data Licenses"), "LGPL/BSD", catTool, "oss license lgpl bsd odbl", [this] { showOpenSourceLicenses(); }});
  entries.append({trText("Cài đặt Hiệu năng, Tương thích GPU & Màn hình", "Performance, GPU Compatibility & Display Settings"), "Auto/Compat/Safe", catTool, "settings cai dat hieu nang fps hz gpu tuong thich safe mode", [this] { showSettings(); }});
  entries.append({trText("Sao chép thông tin chẩn đoán hệ thống (GPU / OpenGL)", "Copy System & GPU Diagnostics"), "Diagnostics", catTool, "diagnostics chan doan gpu opengl copy bug ho tro", [this] { copySystemDiagnostics(); }});
@@ -4361,25 +4691,31 @@ void MainWindow::setHanoiPlanning(bool enabled, const QString &layerId, double o
  if (explicitLayer) {
   hanoiPlanLayer_ = layerId;
  } else if (enabled) {
-  // Auto-select matching regional planning layer based on active view coordinates
+  // Auto-select matching regional planning layer (Hà Nội / TP.HCM / Đà Nẵng / Hạ Long) from active coordinates
   const auto mv = map_ ? map_->view() : QJsonObject{};
   const double refLat = (geographic_ && mv["lat"].isDouble()) ? mv["lat"].toDouble() : project_.site.lat;
   const double refLon = (geographic_ && mv["lon"].isDouble()) ? mv["lon"].toDouble() : project_.site.lon;
-  if (ga::isLikelyInHaLongArea(refLat, refLon)) {
-   hanoiPlanLayer_ = QStringLiteral("halong_cvdd");
-  } else if (hanoiPlanLayer_ == "halong_cvdd" && ga::isLikelyInHanoiArea(refLat, refLon)) {
-   hanoiPlanLayer_ = QStringLiteral("qhpk");
-  }
+  hanoiPlanLayer_ = ga::recommendedPlanningLayerForLocation(refLat, refLon, hanoiPlanLayer_);
  }
  if (opacity >= 0.05) hanoiPlanOpacity_ = std::clamp(opacity, 0.15, 1.0);
 
- // When explicitly selecting Ha Long CVDD while map is elsewhere, pan straight to Ha Long Int'l Cruise Port
- if (hanoiPlanEnabled_ && explicitLayer && hanoiPlanLayer_ == "halong_cvdd" && prevLayer != "halong_cvdd" && map_) {
+ // When explicitly selecting another city's planning layer while map is elsewhere, pan straight to that city's focus!
+ if (hanoiPlanEnabled_ && explicitLayer && hanoiPlanLayer_ != prevLayer && hanoiPlanLayer_ != "custom" && map_) {
   const auto info = ga::hanoiPlanningLayerInfo(hanoiPlanLayer_);
   const auto mv = map_->view();
-  if (!ga::isLikelyInHaLongArea(mv["lat"].toDouble(), mv["lon"].toDouble())) {
-   map_->centerOn(info.focusLat, info.focusLon, 15.8);
-   chooseSite(info.focusLat, info.focusLon, trText("Cảng tàu QT Hạ Long · CV Đại Dương", "Ha Long Int'l Cruise Port · Ocean Park"));
+  const double mLat = mv["lat"].isDouble() ? mv["lat"].toDouble() : project_.site.lat;
+  const double mLon = mv["lon"].isDouble() ? mv["lon"].toDouble() : project_.site.lon;
+  if (!ga::isSiteInLayerCoverage(hanoiPlanLayer_, mLat, mLon) && (std::abs(info.focusLat) > 1e-3 || std::abs(info.focusLon) > 1e-3)) {
+   const double flyZoom = (hanoiPlanLayer_ == "halong_cvdd") ? 15.8 : 15.2;
+   map_->centerOn(info.focusLat, info.focusLon, flyZoom);
+   const QString spotName = (hanoiPlanLayer_ == "halong_cvdd")
+    ? trText("Cảng tàu QT Hạ Long · CV Đại Dương", "Ha Long Int'l Cruise Port · Ocean Park")
+    : ga::isHcmPlanningLayer(hanoiPlanLayer_)
+    ? trText("Quận 1 · Chợ Bến Thành (TP.HCM)", "District 1 · Ben Thanh (HCMC)")
+    : ga::isDaNangPlanningLayer(hanoiPlanLayer_)
+    ? trText("Hải Châu · Cầu Rồng (Đà Nẵng)", "Hai Chau · Dragon Bridge (Da Nang)")
+    : trText("Hồ Hoàn Kiếm (Hà Nội)", "Hoan Kiem Lake (Hanoi)");
+   chooseSite(info.focusLat, info.focusLon, spotName);
   }
  }
 
@@ -4401,38 +4737,26 @@ void MainWindow::setHanoiPlanning(bool enabled, const QString &layerId, double o
  syncPlanningUi();
  markModified();
  if (wasEnabled != hanoiPlanEnabled_ || prevLayer != hanoiPlanLayer_) {
-  const bool hl = (hanoiPlanLayer_ == "halong_cvdd");
+  const auto pInfo = ga::hanoiPlanningLayerInfo(hanoiPlanLayer_);
   showToast(hanoiPlanEnabled_
-   ? (hl ? trText("Đã bật lớp QH Hạ Long · CV Đại Dương & Cảng tàu QT (2025)", "Enabled Ha Long Ocean Park & Cruise Port Plan (2025)")
-         : trText("Đã bật lớp Quy hoạch sử dụng đất Hà Nội (quyhoach.hanoi.vn)", "Enabled Hanoi Land-Use Planning layer (quyhoach.hanoi.vn)"))
-   : trText("Đã tắt lớp Quy hoạch sử dụng đất", "Disabled Land-Use Planning layer"),
-   hanoiPlanEnabled_ ? QColor("#131313") : QColor("#64748b"), 2200);
+   ? trText("Đã bật: %1", "Enabled: %1").arg(english_ ? pInfo.en : pInfo.vi)
+   : trText("Đã tắt Phủ lớp Quy hoạch", "Disabled Land-Use Planning overlay"),
+   hanoiPlanEnabled_ ? QColor("#131313") : QColor("#64748b"), 2400);
  }
 }
 
 void MainWindow::refreshHanoiPlanningTiles() {
  if (!hanoiTiles_ || !hanoiPlanEnabled_) return;
- if (hanoiPlanLayer_ == "halong_cvdd") {
-  if (!ga::isLikelyInHaLongArea(project_.site.lat, project_.site.lon)) {
-   if (viewport_) viewport_->setHanoiTileComposite({});
-   hanoiPlanStatus_ = trText("Khu đất đang mở ngoài Hạ Long · bấm 'Hạ Long' trên Bản đồ hoặc Nạp OSM tại Cảng tàu QT Hạ Long.",
-                             "Current site is outside Ha Long · click 'Ha Long' on Map or Load OSM at Cruise Port.");
-   if (hanoiPlanStatusLbl_) hanoiPlanStatusLbl_->setText(hanoiPlanStatus_);
-   return;
-  }
-  hanoiPlanStatus_ = trText("Đang nạp lớp QH Hạ Long CVDD 2025 (Z12–Z18)…", "Loading Ha Long CVDD 2025 tiles (Z12–Z18)…");
-  if (hanoiPlanStatusLbl_) hanoiPlanStatusLbl_->setText(hanoiPlanStatus_);
-  hanoiTiles_->fetchForSite(project_.site, hanoiPlanLayer_);
-  return;
- }
- if (hanoiPlanLayer_ != "custom" && !ga::isLikelyInHanoiArea(project_.site.lat, project_.site.lon)) {
+ if (!ga::isSiteInLayerCoverage(hanoiPlanLayer_, project_.site.lat, project_.site.lon)) {
   if (viewport_) viewport_->setHanoiTileComposite({});
-  hanoiPlanStatus_ = trText("Khu đất đang mở ngoài Hà Nội · bật trên Bản đồ để xem vùng Hà Nội.",
-                            "Current site is outside Hanoi · switch to Map view to browse Hanoi tiles.");
+  const auto pInfo = ga::hanoiPlanningLayerInfo(hanoiPlanLayer_);
+  hanoiPlanStatus_ = trText("Khu đất đang mở ngoài vùng phủ %1 · chuyển sang Bản đồ để xem hoặc Nạp OSM khu vực này.",
+                            "Current site is outside %1 coverage · browse on Map or Load OSM in this city.")
+   .arg(english_ ? pInfo.en : pInfo.vi);
   if (hanoiPlanStatusLbl_) hanoiPlanStatusLbl_->setText(hanoiPlanStatus_);
   return;
  }
- hanoiPlanStatus_ = trText("Đang tải ô bản đồ quyhoach.hanoi.vn…", "Loading quyhoach.hanoi.vn tiles…");
+ hanoiPlanStatus_ = trText("Đang tải lớp %1…", "Loading %1 tiles…").arg(ga::planningAttributionLabel(hanoiPlanLayer_));
  if (hanoiPlanStatusLbl_) hanoiPlanStatusLbl_->setText(hanoiPlanStatus_);
  hanoiTiles_->fetchForSite(project_.site, hanoiPlanLayer_);
 }
@@ -4484,12 +4808,13 @@ void MainWindow::syncPlanningUi() {
       ? "QPushButton{background:#f5f5f5;color:#131313;border:1px solid #f5f5f5;border-radius:14px;min-height:18px;font-weight:600;padding:5px 12px;} QPushButton:hover{background:#ffffff;}"
       : "QPushButton{background:#131313;color:#ffffff;border:1px solid #131313;border-radius:14px;min-height:18px;font-weight:600;padding:5px 12px;} QPushButton:hover{background:#2d2d2d;}")
    : QString());
-  const bool hl = (hanoiPlanLayer_ == "halong_cvdd");
+  const QString cityShort = (hanoiPlanLayer_ == "halong_cvdd") ? trText("Hạ Long", "Ha Long")
+   : ga::isHcmPlanningLayer(hanoiPlanLayer_) ? trText("TP.HCM", "HCMC")
+   : ga::isDaNangPlanningLayer(hanoiPlanLayer_) ? trText("Đà Nẵng", "Da Nang")
+   : trText("Hà Nội", "Hanoi");
   hanoiPlanToggleBtn_->setText(hanoiPlanEnabled_
-   ? (hl ? trText("✓ Đang đè QH Hạ Long (CVDD 2025)", "✓ Ha Long CVDD 2025 Active")
-         : trText("✓ Đang đè lớp Quy hoạch Hà Nội", "✓ Hanoi Land-Use Layer Active"))
-   : (hl ? trText("Bật lớp QH Hạ Long (CVDD 2025)", "Overlay Ha Long CVDD 2025")
-         : trText("Bật lớp Quy hoạch sử dụng đất", "Overlay Land-Use Planning")));
+   ? trText("✓ Đang phủ lớp Quy hoạch %1", "✓ %1 Planning Active").arg(cityShort)
+   : trText("Bật Phủ lớp Quy hoạch (%1)", "Overlay Planning (%1)").arg(cityShort));
  }
  if (hanoiPlanOpacitySlider_) {
   const QSignalBlocker sb(hanoiPlanOpacitySlider_);
@@ -4672,7 +4997,7 @@ void MainWindow::dropEvent(QDropEvent *e) {
 QJsonObject MainWindow::diagnostics() const {
  const auto s = project_.stats();
  return {
-  {"application", "GroundAtlas Desktop"}, {"version", "2.3.3"}, {"native", true}, {"webview", false},
+  {"application", "GroundAtlas Desktop"}, {"version", "2.4.0"}, {"native", true}, {"webview", false},
  {"compat_mode", ga::compatModeId(compatMode_)},
  {"boot_safety", QJsonObject{
   {"effective_mode", ga::compatModeId(ga::globalBootSafety().effectiveBootMode)},

@@ -6,7 +6,9 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
+#include <QTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -386,6 +388,7 @@ QString LicenseManager::buyUrl(int seats) const {
  QUrlQuery q;
  q.addQueryItem(QStringLiteral("m"), machineHash_);
  if (seats > 1) q.addQueryItem(QStringLiteral("seats"), QString::number(seats));
+ if (!offer_.referralCode.trimmed().isEmpty()) q.addQueryItem(QStringLiteral("ref"), offer_.referralCode.trimmed());
  u.setQuery(q);
  return u.toString();
 }
@@ -545,6 +548,11 @@ void LicenseManager::bootstrap() {
   offer_.latestVersion = d.value("latest_version").toString();
   offer_.downloadUrl = d.value("download_url").toString();
   offer_.updateNotes = d.value("update_notes").toString();
+  offer_.exportCreditsRemaining = std::max(0, d.value("export_credits_remaining").toInt(offer_.exportCreditsRemaining));
+  offer_.exportCreditsGranted = std::max(0, d.value("export_credits_granted").toInt(offer_.exportCreditsGranted));
+  offer_.referralClaimed = d.value("referral_claimed").toBool(offer_.referralClaimed);
+  const QString refCode = d.value("referral_code").toString().trimmed();
+  if (!refCode.isEmpty()) offer_.referralCode = refCode;
 
   for (const auto &pv : d.value("packages").toArray()) {
    const auto po = pv.toObject();
@@ -622,6 +630,88 @@ void LicenseManager::activate(const QString &licenseKey) {
   emit operationSucceeded(QString("Đã kích hoạt thành công GroundAtlas Pro 2.x (%1/%2 máy)!")
    .arg(info_.usedSeats).arg(info_.maxSeats));
  });
+}
+
+void LicenseManager::claimReferralCode(const QString &referralCode) {
+ const QString code = referralCode.trimmed().toUpper();
+ if (code.size() < 6) {
+  emit operationFailed(QStringLiteral("Vui lòng nhập mã giới thiệu hợp lệ (ví dụ: GA-888888)."));
+  return;
+ }
+ if (activeOp_) activeOp_->abort();
+ setBusy(true);
+
+ QNetworkRequest req(QUrl(serverUrl_ + "/v1/referral/claim"));
+ req.setTransferTimeout(15000);
+ req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+ req.setRawHeader("User-Agent", "GroundAtlasDesktop/2.3");
+ const QByteArray body = QJsonDocument(QJsonObject{
+  {"referral_code", code},
+  {"machine_hash", machineHash_}
+ }).toJson(QJsonDocument::Compact);
+
+ QNetworkReply *reply = network_.post(req, body);
+ activeOp_ = reply;
+ connect(reply, &QNetworkReply::finished, this, [this, reply] {
+  reply->deleteLater();
+  if (activeOp_ == reply) activeOp_ = nullptr;
+  setBusy(false);
+
+  const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  const QJsonObject d = QJsonDocument::fromJson(reply->readAll()).object();
+  if (d.contains("remaining")) offer_.exportCreditsRemaining = std::max(0, d.value("remaining").toInt());
+  if (d.contains("granted")) offer_.exportCreditsGranted = std::max(0, d.value("granted").toInt());
+  if (!d.value("code").toString().isEmpty()) {
+   offer_.referralCode = d.value("code").toString();
+   offer_.referralClaimed = true;
+  }
+  emit offerUpdated();
+
+  if (reply->error() != QNetworkReply::NoError || status != 200 || !d.value("ok").toBool()) {
+   const QString msg = d.value("message").toString();
+   emit operationFailed(!msg.isEmpty() ? msg : QStringLiteral("Không kích hoạt được mã giới thiệu. Kiểm tra kết nối mạng rồi thử lại."));
+   return;
+  }
+  emit operationSucceeded(d.value("message").toString(QStringLiteral("Đã nhận 5 lượt xuất Pro miễn phí & giảm 15% khi mua bản quyền!")));
+ });
+}
+
+bool LicenseManager::consumeExportCreditBlocking(const QString &featureName, QString *messageOut) {
+ if (isPro()) return true;
+ QNetworkRequest req(QUrl(serverUrl_ + "/v1/consume-credit"));
+ req.setTransferTimeout(8000);
+ req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+ req.setRawHeader("User-Agent", "GroundAtlasDesktop/2.3");
+ const QByteArray body = QJsonDocument(QJsonObject{
+  {"machine_hash", machineHash_},
+  {"feature", featureName}
+ }).toJson(QJsonDocument::Compact);
+
+ QEventLoop loop;
+ QTimer timeout;
+ timeout.setSingleShot(true);
+ QNetworkReply *reply = network_.post(req, body);
+ connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+ connect(&timeout, &QTimer::timeout, reply, &QNetworkReply::abort);
+ timeout.start(8500);
+ loop.exec();
+ timeout.stop();
+
+ const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+ const QJsonObject d = QJsonDocument::fromJson(reply->readAll()).object();
+ const bool ok = (reply->error() == QNetworkReply::NoError && status == 200 && d.value("ok").toBool());
+ if (d.contains("remaining")) offer_.exportCreditsRemaining = std::max(0, d.value("remaining").toInt());
+ if (d.contains("granted")) offer_.exportCreditsGranted = std::max(0, d.value("granted").toInt());
+ if (!d.value("referral_code").toString().isEmpty()) {
+  offer_.referralCode = d.value("referral_code").toString();
+  offer_.referralClaimed = true;
+ }
+ if (messageOut) {
+  *messageOut = d.value("message").toString(ok ? QStringLiteral("Đã dùng 1 lượt xuất Pro miễn phí.") : QStringLiteral("Không kết nối được máy chủ xác thực lượt xuất miễn phí."));
+ }
+ reply->deleteLater();
+ emit offerUpdated();
+ return ok;
 }
 
 void LicenseManager::refresh() {

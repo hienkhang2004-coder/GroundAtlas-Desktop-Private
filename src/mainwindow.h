@@ -157,7 +157,7 @@ private:
  QDoubleSpinBox *m3dX_ = nullptr, *m3dY_ = nullptr, *m3dZ_ = nullptr, *m3dYaw_ = nullptr, *m3dScale_ = nullptr;
  QComboBox *m3dUnitPreset_ = nullptr;
  QCheckBox *m3dFlipYUp_ = nullptr, *m3dOverrideColor_ = nullptr;
- QPushButton *m3dPlaceBtn_ = nullptr, *m3dSnapPlotBtn_ = nullptr, *m3dFocusBtn_ = nullptr, *m3dRemoveBtn_ = nullptr;
+ QPushButton *m3dPlaceBtn_ = nullptr, *m3dSnapPlotBtn_ = nullptr, *m3dSnapGroundBtn_ = nullptr, *m3dFocusBtn_ = nullptr, *m3dRemoveBtn_ = nullptr;
 
  // Hanoi Land-Use Planning Layer (quyhoach.hanoi.vn 1-click toggle + optional advanced tools)
  QPushButton *hanoiPlanToggleBtn_ = nullptr;
@@ -215,7 +215,7 @@ private:
  QVector<QToolButton *> diagramCatBtns_;
  QListWidget *diagramList_ = nullptr;
  QSlider *separation_ = nullptr, *sunHour_ = nullptr, *sunShadow_ = nullptr;
- QCheckBox *sunEnabled_ = nullptr, *sunPath_ = nullptr, *sunGolden_ = nullptr, *sunSkyDome_ = nullptr, *trees3dCheck_ = nullptr, *terrain3dCheck_ = nullptr;
+ QCheckBox *sunEnabled_ = nullptr, *sunPath_ = nullptr, *sunGolden_ = nullptr, *sunSkyDome_ = nullptr, *trees3dCheck_ = nullptr, *terrain3dCheck_ = nullptr, *facadeSolarCheck_ = nullptr;
  QComboBox *sunSpeed_ = nullptr;
  QPushButton *sunPlayBtn_ = nullptr;
  QTimer sunAnimTimer_;
@@ -303,6 +303,7 @@ private:
  void syncPlanningUi();
  void syncLicenseUi();
  bool requireProFeature(const QString &viName, const QString &enName);
+ bool requireProExportFeature(const QString &viName, const QString &enName, const QString &kind);
  void choosePlanningVectorFile();
  void choosePlanningImageFile();
  void showHanoiPlanningSources();

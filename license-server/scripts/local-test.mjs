@@ -19,6 +19,7 @@ class LocalD1 {
     this.db.exec(fs.readFileSync(path.join(root, "migrations/0001_init.sql"), "utf8"));
     this.db.exec(fs.readFileSync(path.join(root, "migrations/0002_security_hardening.sql"), "utf8"));
     this.db.exec(fs.readFileSync(path.join(root, "migrations/0003_gpu_telemetry.sql"), "utf8"));
+    this.db.exec(fs.readFileSync(path.join(root, "migrations/0004_unified_referrals.sql"), "utf8"));
   }
   prepare(sql) {
     const stmt = this.db.prepare(sql);
@@ -266,4 +267,56 @@ assert.equal(r.data.gpu_health.healthy_devices, 1);
 assert.equal(r.data.gpu_health.fallback_devices, 1);
 assert.equal(r.data.gpu_health.error_devices, 0);
 
-console.log("ALL 19 HARDENED LICENSE-SERVER + GPU TELEMETRY TESTS PASSED 100%!");
+// 20. UNIFIED REFERRAL: Pre-seeded GA-888888 (Phúc Trần) validates with 15% discount
+const mRef = "3".repeat(64);
+r = await call("GET", `/v1/referral/check?code=ga888888&machine_hash=${mRef}`);
+assert.equal(r.status, 200);
+assert.equal(r.data.valid, true);
+assert.equal(r.data.code, "GA-888888");
+assert.equal(r.data.discount_percent, 15);
+
+// 21. DESKTOP 5 FREE PRO EXPORTS: claim once per hardware machine_hash, reject 2nd claim
+r = await call("POST", "/v1/referral/claim", { referral_code: "GA-888888", machine_hash: mRef });
+assert.equal(r.status, 200);
+assert.equal(r.data.remaining, 5);
+r = await call("POST", "/v1/referral/claim", { referral_code: "GA-888888", machine_hash: mRef });
+assert.equal(r.status, 409);
+
+// 22. BOOTSTRAP surfaces export_credits_remaining = 5 & referral_code = GA-888888
+r = await call("POST", "/v1/bootstrap", { machine_hash: mRef, app_version: "2.3.4" });
+assert.equal(r.status, 200);
+assert.equal(r.data.export_credits_remaining, 5);
+assert.equal(r.data.referral_code, "GA-888888");
+
+// 23. CONSUME 5 CREDITS -> 6th returns 402
+for (let rem = 4; rem >= 0; rem--) {
+  r = await call("POST", "/v1/consume-credit", { machine_hash: mRef, feature: "dxf" });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.remaining, rem);
+}
+r = await call("POST", "/v1/consume-credit", { machine_hash: mRef, feature: "dxf" });
+assert.equal(r.status, 402);
+
+// 24. DESKTOP ORDER WITH GA-888888 -> 15% off (99,000 -> 84,000) & SePay webhook records 20% commission (16,800 VND)
+r = await call("POST", "/v1/orders", { email: "sv_kts@gmail.com", name: "SV KTS", seats: 1, machine_hash: mRef, referral_code: "GA-888888" });
+assert.equal(r.status, 200);
+assert.equal(r.data.original_amount_vnd, 99000);
+assert.equal(r.data.amount_vnd, 84000);
+assert.equal(r.data.discount_vnd, 15000);
+assert.equal(r.data.referral_code, "GA-888888");
+const refOrderCode = r.data.order_code;
+r = await call(
+  "POST",
+  "/v1/webhook/sepay",
+  { transferType: "in", transferAmount: 84000, content: `CK ${refOrderCode}`, referenceCode: "FT_REF_TEST_01" },
+  { Authorization: "Apikey test_sepay_secret_777" }
+);
+assert.equal(r.status, 200);
+assert.equal(r.data.issued, true);
+const convRow = env.DB.db.prepare("SELECT * FROM referral_conversions WHERE order_id = ?").get(refOrderCode);
+assert.equal(convRow.referral_code, "GA-888888");
+assert.equal(convRow.paid_amount_vnd, 84000);
+assert.equal(convRow.commission_vnd, 16800);
+assert.equal(convRow.status, "pending_hold");
+
+console.log("ALL 24 HARDENED LICENSE-SERVER + GPU TELEMETRY + UNIFIED REFERRAL TESTS PASSED 100%!");

@@ -408,8 +408,8 @@ export function renderLandingHtml(): string {
       <span class="batch-info"><span class="batch-dot" aria-hidden="true"></span><span id="batchName">Đang tải thông tin đợt mở bán…</span></span>
       <span class="batch-badge" id="batchSlot">—</span>
     </div>
-    <h1>Mua đứt 1 lần · Dùng trọn đời bản 2.x</h1>
-    <p class="sub">Thuần mã máy C++20 / OpenGL 3.3 / 180Hz cho <strong>Windows &amp; macOS (Apple Silicon)</strong>. Nạp hiện trạng OSM trong 2 giây, đè lớp quy hoạch, import trực tiếp SketchUp <code>.skp</code>, kéo mặt cắt A–A' sống và xuất trọn Bộ hồ sơ 8 tệp (4K/8K PNG, CAD DXF 3D, SketchUp DAE, PDF A3, GIF). <strong>1 Seat = 1 Máy</strong>, hỗ trợ tự chuyển máy &amp; chạy offline 14 ngày.</p>
+    <h1>Thanh toán 1 lần · Dùng trọn đời bản 2.x</h1>
+    <p class="sub">Ứng dụng cài đặt C++20 / OpenGL 3.3 / 180Hz cho <strong>Windows &amp; macOS (Apple Silicon)</strong>. Nạp hiện trạng OSM trong 2 giây, phủ lớp quy hoạch, nhập trực tiếp SketchUp <code>.skp</code>, kéo mặt cắt địa hình A–A' và xuất trọn bộ hồ sơ 8 file (4K/8K PNG, CAD DXF 3D, SketchUp DAE, PDF A3, GIF). <strong>1 Seat = 1 Máy</strong>, hỗ trợ tự chuyển máy &amp; dùng offline 14 ngày.</p>
     <div class="progress-wrap"><div class="bar"><div class="bar-fill" id="batchBar"></div></div></div>
     <div class="grid" id="pkgGrid"></div>
   </section>
@@ -421,6 +421,12 @@ export function renderLandingHtml(): string {
       <input id="email" type="email" placeholder="kts@domain.com" required />
       <label for="name">Họ tên / Văn phòng (tùy chọn)</label>
       <input id="name" type="text" placeholder="Nguyễn Văn A · Studio" />
+      <label for="refCode">Mã giới thiệu (giảm ngay 15% · tùy chọn)</label>
+      <div style="display:flex;gap:8px;align-items:stretch;margin-bottom:6px;">
+        <input id="refCode" type="text" placeholder="GA-888888" style="margin-bottom:0;text-transform:uppercase;font-family:ui-monospace,Consolas,monospace;letter-spacing:.04em;" />
+        <button type="button" id="applyRefBtn" style="flex:none;padding:0 16px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-weight:600;font-size:13px;cursor:pointer;">Áp mã</button>
+      </div>
+      <div id="refStatus" class="muted" style="font-size:12px;margin-bottom:14px;min-height:18px;"></div>
       <button class="primary" id="createOrderBtn">Tạo mã VietQR thanh toán</button>
       <div class="notes">
         • Thanh toán chuyển khoản ngân hàng qua VietQR (không tự động gia hạn).<br>
@@ -443,9 +449,71 @@ export function renderLandingHtml(): string {
 
 <script>
 const fmt = n => new Intl.NumberFormat('vi-VN').format(n) + ' đ';
-let selectedSeats = 1, pricingData = null, pollTimer = null;
+const calcDisc = (orig, pct) => pct > 0 ? Math.max(1000, Math.round((orig * (100 - pct)) / 100 / 1000) * 1000) : orig;
+let selectedSeats = 1, pricingData = null, pollTimer = null, appliedRef = null;
 const urlParams = new URLSearchParams(location.search);
 const machineHash = urlParams.get('m') || '';
+const initSeats = Number(urlParams.get('seats') || 0);
+if ([1, 3, 5, 10].includes(initSeats)) selectedSeats = initSeats;
+
+function readRefCookie() {
+  const m = document.cookie.match(/(?:^|;\s*)ga_ref=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+function saveRefCode(code) {
+  if (!code) return;
+  try { localStorage.setItem('ga_ref_code', code); } catch {}
+  document.cookie = 'ga_ref=' + encodeURIComponent(code) + '; Path=/; Max-Age=' + (30 * 86400) + '; SameSite=Lax';
+}
+async function verifyRefInput(raw, silent) {
+  const st = document.getElementById('refStatus');
+  const code = String(raw || '').trim().toUpperCase();
+  if (!code) { appliedRef = null; st.textContent = ''; renderPackages(); return; }
+  if (!silent) st.textContent = 'Đang kiểm tra mã…';
+  try {
+    const q = new URLSearchParams({ code });
+    if (machineHash) q.set('machine_hash', machineHash);
+    const em = (document.getElementById('email').value || '').trim();
+    if (em) q.set('email', em);
+    const res = await fetch('/v1/referral/check?' + q.toString());
+    const data = await res.json();
+    if (res.ok && data.valid) {
+      appliedRef = { code: data.code, discount_percent: data.discount_percent || 15 };
+      document.getElementById('refCode').value = data.code;
+      saveRefCode(data.code);
+      st.style.color = '#007a4d';
+      st.textContent = '✓ ' + data.message;
+    } else {
+      appliedRef = null;
+      st.style.color = '#c62828';
+      st.textContent = data.message || 'Mã giới thiệu không hợp lệ.';
+    }
+  } catch {
+    appliedRef = null;
+    if (!silent) { st.style.color = '#c62828'; st.textContent = 'Chưa kiểm tra được mã. Thử lại.'; }
+  }
+  renderPackages();
+}
+
+function renderPackages() {
+  if (!pricingData) return;
+  const grid = document.getElementById('pkgGrid');
+  grid.innerHTML = '';
+  const discPct = appliedRef ? appliedRef.discount_percent : 0;
+  for (const p of pricingData.packages) {
+    const el = document.createElement('div');
+    el.className = 'pkg' + (p.seats === selectedSeats ? ' active' : '');
+    const finalPrice = calcDisc(p.price_vnd, discPct);
+    const strikePrice = discPct > 0 ? p.price_vnd : p.list_price_vnd;
+    const perSeat = Math.round(finalPrice / p.seats);
+    el.innerHTML = '<div class="pkg-head"><span class="pkg-title">' + p.label + '</span><span class="pkg-check">✓ Chọn</span></div>'
+      + '<div class="pkg-price">' + fmt(finalPrice) + '</div>'
+      + (strikePrice > finalPrice ? '<div class="pkg-old">' + fmt(strikePrice) + (discPct > 0 ? ' · -' + discPct + '%' : '') + '</div>' : '<div class="pkg-old" style="visibility:hidden">0</div>')
+      + '<div class="pkg-note">~' + fmt(perSeat) + '/máy · Trọn đời 2.x</div>';
+    el.onclick = () => { selectedSeats = p.seats; renderPackages(); };
+    grid.appendChild(el);
+  }
+}
 
 async function loadPricing() {
   const res = await fetch('/v1/pricing' + (machineHash ? ('?machine_hash=' + encodeURIComponent(machineHash)) : ''));
@@ -460,36 +528,37 @@ async function loadPricing() {
     document.getElementById('batchSlot').textContent = 'Đã cấp ' + pricingData.total_seats_sold + ' seats';
     document.getElementById('batchBar').style.width = '100%';
   }
-  const grid = document.getElementById('pkgGrid');
-  grid.innerHTML = '';
-  for (const p of pricingData.packages) {
-    const el = document.createElement('div');
-    el.className = 'pkg' + (p.seats === selectedSeats ? ' active' : '');
-    const perSeat = Math.round(p.price_vnd / p.seats);
-    el.innerHTML = '<div class="pkg-head"><span class="pkg-title">' + p.label + '</span><span class="pkg-check">✓ Chọn</span></div>'
-      + '<div class="pkg-price">' + fmt(p.price_vnd) + '</div>'
-      + (p.list_price_vnd > p.price_vnd ? '<div class="pkg-old">' + fmt(p.list_price_vnd) + '</div>' : '<div class="pkg-old" style="visibility:hidden">0</div>')
-      + '<div class="pkg-note">~' + fmt(perSeat) + '/máy · Trọn đời 2.x</div>';
-    el.onclick = () => { selectedSeats = p.seats; loadPricing(); };
-    grid.appendChild(el);
-  }
+  renderPackages();
+}
+
+document.getElementById('applyRefBtn').onclick = () => verifyRefInput(document.getElementById('refCode').value, false);
+document.getElementById('refCode').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); verifyRefInput(e.target.value, false); } });
+const initialRef = (urlParams.get('ref') || urlParams.get('code') || readRefCookie() || (() => { try { return localStorage.getItem('ga_ref_code') || ''; } catch { return ''; } })()).trim();
+if (initialRef) {
+  document.getElementById('refCode').value = initialRef.toUpperCase();
+  saveRefCode(initialRef.toUpperCase());
 }
 
 document.getElementById('createOrderBtn').onclick = async () => {
   const email = document.getElementById('email').value.trim();
   const name = document.getElementById('name').value.trim();
+  const typedRef = document.getElementById('refCode').value.trim().toUpperCase();
   if (!email) { alert('Vui lòng nhập email!'); return; }
   const panel = document.getElementById('qrPanel');
   panel.innerHTML = '<p class="muted">Đang tạo mã VietQR…</p>';
   const res = await fetch('/v1/orders', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, name, seats: selectedSeats, machine_hash: machineHash })
+    body: JSON.stringify({ email, name, seats: selectedSeats, machine_hash: machineHash, referral_code: typedRef || (appliedRef ? appliedRef.code : '') })
   });
   const data = await res.json();
   if (!res.ok) { panel.innerHTML = '<p style="color:#c62828;font-weight:600;">' + (data.message || data.error) + '</p>'; return; }
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const discLine = data.discount_vnd > 0
+    ? '<p class="muted" style="margin:0 0 6px;color:#007a4d;font-weight:600;">Mã ' + esc(data.referral_code) + ' · Đã giảm ' + esc(fmt(data.discount_vnd)) + ' (-' + Number(data.discount_percent) + '%)</p>'
+    : '';
   panel.innerHTML = '<img src="' + esc(data.qr_url) + '" alt="VietQR" />'
     + '<p style="margin:12px 0 4px;font-weight:700;font-size:15px;">' + esc(fmt(data.amount_vnd)) + '</p>'
+    + discLine
     + '<p class="muted" style="margin:0 0 8px;">Nội dung: <code style="background:#fff;border:1px solid #e6e6e6;padding:2px 7px;border-radius:6px;color:#131313;">' + esc(data.transfer_content) + '</code></p>'
     + '<p class="muted" id="pollMsg" style="margin:0;">Đang chờ chuyển khoản (tự kiểm tra mỗi 3 giây)…</p>';
   if (pollTimer) clearInterval(pollTimer);
@@ -512,7 +581,7 @@ document.getElementById('createOrderBtn').onclick = async () => {
     }
   }, 3000);
 };
-loadPricing();
+loadPricing().then(() => { if (initialRef) verifyRefInput(initialRef, true); });
 </script>
 </body>
 </html>`;

@@ -26,7 +26,8 @@
 namespace ga {
 namespace {
 
-constexpr int kMaxModelTriangles = 250000;
+// Dedicated GPU VBO (modelsVao_) renders 1.5M+ triangles with instant GPU matrix transforms (zero CPU rebuild on drag!)
+constexpr int kMaxModelTriangles = 1500000;
 constexpr double kInchToMetre = 0.0254;
 
 QVector3D safeTriNormal(const QVector3D &a, const QVector3D &b, const QVector3D &c) {
@@ -915,6 +916,7 @@ struct SketchUpApiRuntime {
  int (*SUDrawingElementGetMaterial)(SUDrawingElementRef, SUMaterialRef *) = nullptr;
  int (*SUFaceGetFrontMaterial)(SUFaceRef, SUMaterialRef *) = nullptr;
  int (*SUFaceGetBackMaterial)(SUFaceRef, SUMaterialRef *) = nullptr;
+ int (*SUFaceGetArea)(SUFaceRef, double *) = nullptr;
  int (*SUMaterialGetColor)(SUMaterialRef, SUColor *) = nullptr;
  int (*SUMaterialGetOpacity)(SUMaterialRef, double *) = nullptr;
  int (*SUMaterialGetUseOpacity)(SUMaterialRef, bool *) = nullptr;
@@ -968,6 +970,7 @@ struct SketchUpApiRuntime {
   SUDrawingElementGetMaterial = reinterpret_cast<decltype(SUDrawingElementGetMaterial)>(sym("SUDrawingElementGetMaterial"));
   SUFaceGetFrontMaterial = reinterpret_cast<decltype(SUFaceGetFrontMaterial)>(sym("SUFaceGetFrontMaterial"));
   SUFaceGetBackMaterial = reinterpret_cast<decltype(SUFaceGetBackMaterial)>(sym("SUFaceGetBackMaterial"));
+  SUFaceGetArea = reinterpret_cast<decltype(SUFaceGetArea)>(sym("SUFaceGetArea"));
   SUMaterialGetColor = reinterpret_cast<decltype(SUMaterialGetColor)>(sym("SUMaterialGetColor"));
   SUMaterialGetOpacity = reinterpret_cast<decltype(SUMaterialGetOpacity)>(sym("SUMaterialGetOpacity"));
   SUMaterialGetUseOpacity = reinterpret_cast<decltype(SUMaterialGetUseOpacity)>(sym("SUMaterialGetUseOpacity"));
@@ -1047,6 +1050,46 @@ bool loadSkpModel(const QString &path, ImportedModel3D &out, QString *err) {
   return false;
  }
 
+ // Fast pre-pass face counter: if a massive .skp project has > 400k faces (e.g. dense 3D trees/furniture),
+ // automatically cull tiny sub-detail faces (< 1..4 sq in) so the entire architectural massing stays 100% intact!
+ size_t estimatedTotalFaces = 0;
+ std::function<void(SUEntitiesRef, int)> countFaces = [&](SUEntitiesRef entities, int depth) {
+  if (!entities.ptr || depth > 24 || estimatedTotalFaces > 4000000) return;
+  size_t nf = 0;
+  if (api.SUEntitiesGetNumFaces(entities, &nf) == 0) estimatedTotalFaces += nf;
+  size_t ng = 0;
+  if (api.SUEntitiesGetNumGroups && api.SUEntitiesGetGroups && api.SUGroupGetEntities &&
+      api.SUEntitiesGetNumGroups(entities, &ng) == 0 && ng > 0) {
+   QVector<SUGroupRef> grps(static_cast<qsizetype>(ng));
+   size_t got = 0;
+   if (api.SUEntitiesGetGroups(entities, ng, grps.data(), &got) == 0) {
+    for (size_t i = 0; i < got; ++i) {
+     SUEntitiesRef ge{};
+     if (api.SUGroupGetEntities(grps[int(i)], &ge) == 0) countFaces(ge, depth + 1);
+    }
+   }
+  }
+  size_t ni = 0;
+  if (api.SUEntitiesGetNumInstances && api.SUEntitiesGetInstances &&
+      api.SUComponentInstanceGetDefinition && api.SUComponentDefinitionGetEntities &&
+      api.SUEntitiesGetNumInstances(entities, &ni) == 0 && ni > 0) {
+   QVector<SUComponentInstanceRef> insts(static_cast<qsizetype>(ni));
+   size_t got = 0;
+   if (api.SUEntitiesGetInstances(entities, ni, insts.data(), &got) == 0) {
+    for (size_t i = 0; i < got; ++i) {
+     SUComponentDefinitionRef def{};
+     SUEntitiesRef ce{};
+     if (api.SUComponentInstanceGetDefinition(insts[int(i)], &def) == 0 &&
+         api.SUComponentDefinitionGetEntities(def, &ce) == 0) {
+      countFaces(ce, depth + 1);
+     }
+    }
+   }
+  }
+ };
+ countFaces(rootEnt, 0);
+ const double minFaceAreaSqIn = (estimatedTotalFaces > 1200000) ? 4.0 : ((estimatedTotalFaces > 450000) ? 1.0 : 0.0);
+
  std::function<void(SUEntitiesRef, const QMatrix4x4 &, const QColor &, int)> traverse =
   [&](SUEntitiesRef entities, const QMatrix4x4 &parentMat, const QColor &inheritedColor, int depth) {
    if (!entities.ptr || depth > 24 || out.rawTriangles.size() / 3 >= kMaxModelTriangles) return;
@@ -1060,6 +1103,10 @@ bool loadSkpModel(const QString &path, ImportedModel3D &out, QString *err) {
     size_t got = 0;
     if (api.SUEntitiesGetFaces(entities, numFaces, faces.data(), &got) == 0) {
      for (size_t fi = 0; fi < got && out.rawTriangles.size() / 3 < kMaxModelTriangles; ++fi) {
+      if (minFaceAreaSqIn > 0.0 && api.SUFaceGetArea) {
+       double fArea = 1e9;
+       if (api.SUFaceGetArea(faces[int(fi)], &fArea) == 0 && fArea < minFaceAreaSqIn) continue;
+      }
       QColor col = inheritedColor;
       SUMaterialRef fMat{};
       if (api.SUFaceGetFrontMaterial && api.SUFaceGetFrontMaterial(faces[int(fi)], &fMat) == 0 && fMat.ptr) {
