@@ -4,9 +4,9 @@ compatibility_date = "2026-01-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-APP_LATEST_VERSION = "2.4.0"
-APP_DOWNLOAD_URL = "https://github.com/hienkhang2004-coder/GroundAtlas/raw/main/GroundAtlas-Desktop-2.4.0-Setup.exe"
-APP_UPDATE_NOTES = "Xuất SketchUp .SKP gốc chuẩn render (parapet, 5 Scene, tích hợp sẵn 29 cây 2D pastel, xe hơi & người) + nâng cấp toàn bộ AutoCAD DXF 21 lớp, Blender 5.2 .BLEND, GLB PBR, OBJ/MTL, STL in 3D 200 mm, SVG 13 lớp & Laser Cut 3 tầng cao; hỗ trợ nhập mô hình 3D tới 1,5 triệu tam giác."
+APP_LATEST_VERSION = "2.5.0"
+APP_DOWNLOAD_URL = "https://github.com/hienkhang2004-coder/GroundAtlas/raw/main/GroundAtlas-Desktop-2.5.0-Setup.exe"
+APP_UPDATE_NOTES = "GroundAtlas chính thức chuyển sang Miễn phí 100% phi lợi nhuận cho cộng đồng Kiến trúc! Mở khóa toàn bộ xuất SketchUp .SKP gốc (5 Scene, 29 cây pastel, xe & người), AutoCAD DXF 21 lớp, Blender 5.2 .BLEND, GLB/OBJ/STL/SVG, 4K/8K & nhập 3D tới 1,5M mặt — không cần mã bản quyền."
 OFFLINE_LEASE_DAYS = "14"
 MAX_SWAPS_PER_180_DAYS = "2"
 WELCOME_OFFER_HOURS = "48"

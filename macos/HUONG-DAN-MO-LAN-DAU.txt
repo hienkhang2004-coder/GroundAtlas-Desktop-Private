@@ -1,5 +1,5 @@
 ======================================================================
-  GroundAtlas Desktop v2.3.1 — HƯỚNG DẪN CÀI ĐẶT & MỞ LẦN ĐẦU (macOS)
+  GroundAtlas Desktop v2.5.0 — HƯỚNG DẪN CÀI ĐẶT & MỞ LẦN ĐẦU (macOS)
 ======================================================================
 
 1. CÀI ĐẶT
@@ -22,10 +22,12 @@
      - Mở System Settings (Cài đặt hệ thống) -> Privacy & Security (Quyền riêng tư & Bảo mật).
      - Kéo xuống mục Security -> bấm "Open Anyway" (Vẫn mở) bên cạnh GroundAtlas Desktop.
 
-3. KÍCH HOẠT BẢN QUYỀN PRO (CHUNG KEY WINDOWS & MACOS)
-   - Key dạng GA2X-XXXX-XXXX-XXXX mua tại https://groundatlas-license-server.groundatlas.workers.dev
-     dùng được cho CẢ Windows và macOS.
-   - Chuyển máy (ví dụ Windows <-> Mac): vào Bản quyền Pro -> Gỡ kích hoạt máy này -> nhập key ở máy mới.
+3. MIỄN PHÍ 100% PHI LỢI NHUẬN CHO CỘNG ĐỒNG
+   - Từ phiên bản v2.5.0, GroundAtlas Desktop mở khóa 100% toàn bộ tính năng
+     xuất .SKP, CAD .DXF, Blender .BLEND, .GLB, 4K/8K, nhập 3D và Massing —
+     KHÔNG CẦN NHẬP MÃ KÍCH HOẠT.
+   - Nếu ứng dụng hữu ích cho đồ án hoặc công việc, bạn có thể bấm nút
+     "Ủng hộ dự án" trên góc trên ứng dụng để mời tác giả ly cà phê (hoàn toàn tự nguyện).
 
 4. HỖ TRỢ NHẬP FILE 3D (.SKP / .DAE / .OBJ / .GLB / .STL)
    - Nếu máy Mac đã cài SketchUp 2021–2026 trong /Applications: kéo thả trực tiếp file .skp!

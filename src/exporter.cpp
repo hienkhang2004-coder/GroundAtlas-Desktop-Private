@@ -1534,7 +1534,7 @@ bool exportColladaDae(const Project &project,
  s << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
    << "<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\">\n"
    << "  <asset>\n"
-   << "    <contributor><authoring_tool>GroundAtlas Desktop 2.4.0 (Studio-Pro Pure C++)</authoring_tool></contributor>\n"
+   << "    <contributor><authoring_tool>GroundAtlas Desktop 2.5.0 (Studio-Pro Pure C++)</authoring_tool></contributor>\n"
    << "    <unit name=\"meter\" meter=\"1\"/>\n"
    << "    <up_axis>Z_UP</up_axis>\n"
    << "  </asset>\n";
@@ -1693,7 +1693,7 @@ bool exportGlb(const Project &project,
  while (bin.size() % 4 != 0) bin.append('\0');
 
  QJsonObject gltf{
-  {"asset", QJsonObject{{"version", "2.0"}, {"generator", "GroundAtlas Desktop 2.4.0 (Studio-Pro PBR)"}}},
+  {"asset", QJsonObject{{"version", "2.0"}, {"generator", "GroundAtlas Desktop 2.5.0 (Studio-Pro PBR)"}}},
   {"scene", 0},
   {"scenes", QJsonArray{QJsonObject{{"name", project.site.name}, {"nodes", rootNodeIndices}}}},
   {"nodes", nodes},
@@ -1758,7 +1758,7 @@ bool exportObjWithMtl(const Project &project,
    ms.setEncoding(QStringConverter::Utf8);
    ms.setRealNumberNotation(QTextStream::FixedNotation);
    ms.setRealNumberPrecision(4);
-   ms << "# GroundAtlas Desktop 2.4.0 Material Library\n";
+   ms << "# GroundAtlas Desktop 2.5.0 Material Library\n";
    for (const auto &m : sc.materials) {
     const double spec = std::clamp(1.0 - double(m.roughness), 0.05, 0.95);
     const double ns = std::clamp((1.0 - double(m.roughness)) * 220.0, 8.0, 220.0);
@@ -1780,7 +1780,7 @@ bool exportObjWithMtl(const Project &project,
  s.setEncoding(QStringConverter::Utf8);
  s.setRealNumberNotation(QTextStream::FixedNotation);
  s.setRealNumberPrecision(4);
- s << "# GroundAtlas Desktop 2.4.0 — Studio-Pro Architectural 3D Export\n"
+ s << "# GroundAtlas Desktop 2.5.0 — Studio-Pro Architectural 3D Export\n"
    << "# Units: Metres (1:1) | X East, Y North, Z Up\n"
    << "mtllib " << mtlBase << "\n";
 
@@ -1847,7 +1847,7 @@ bool exportStl(const Project &project,
 
  QByteArray stl;
  stl.reserve(84 + int(triCount) * 50);
- QByteArray header = QStringLiteral("GroundAtlas 2.4.0 Watertight Maquette STL (%1mm bed, 1:%2)")
+ QByteArray header = QStringLiteral("GroundAtlas 2.5.0 Watertight Maquette STL (%1mm bed, 1:%2)")
   .arg(qRound(printTargetMm > 10.0 ? printTargetMm : spanXY * 1000.0))
   .arg(qRound(1000.0 / std::max(1e-6, scale))).toLatin1();
  header.resize(80, ' ');

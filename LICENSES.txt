@@ -1,12 +1,13 @@
-GroundAtlas Desktop 2.3.0 — Software License & Third-Party Open-Source Notices
-==============================================================================
+GroundAtlas Desktop 2.5.0 — Free Non-Profit Community Edition & Open-Source Notices
+===================================================================================
 
-COMMERCIAL SOFTWARE LICENSE (GROUNDATLAS DESKTOP 2.x)
-Copyright (c) 2026 GroundAtlas. All rights reserved.
-- Free Edition: Unlimited viewing, live OSM loading, 2D/3D exploration, sun study & planning tile overlays.
-- Pro Lifetime 2.x Edition (Per-Seat): One-time purchase granting a perpetual license for GroundAtlas
-  Desktop 2.x on the number of active machines (seats) purchased (1 Seat = 1 Machine), with self-service
-  machine transfers (up to 2 swaps per 180 days) and 14-day offline lease operation.
+FREE NON-PROFIT COMMUNITY SOFTWARE LICENSE (GROUNDATLAS DESKTOP 2.5+)
+Copyright (c) 2026 GroundAtlas (Bach Thai Khang). All rights reserved.
+- GroundAtlas Desktop 2.5.0+ is provided 100% FREE OF CHARGE for non-profit, educational,
+  studio, and architectural design use by the community — with all features unlocked and no
+  license key or subscription required.
+- Redistributing or reselling GroundAtlas Desktop binaries as a paid product is prohibited.
+- Voluntary coffee support is optional and never required to use any feature.
 
 THIRD-PARTY OPEN-SOURCE LIBRARIES & DATA ATTRIBUTIONS
 -----------------------------------------------------

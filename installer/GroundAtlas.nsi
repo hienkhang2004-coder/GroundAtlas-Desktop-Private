@@ -1,11 +1,11 @@
-; GroundAtlas Desktop 2.3.0 — Commercial Windows x64 Single-File Installer (NSIS 3, zlib/BSD commercial-free)
+; GroundAtlas Desktop 2.5.0 — Windows x64 Single-File Installer (NSIS 3, Free Community Edition)
 Unicode True
 ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !define APP_NAME "GroundAtlas Desktop"
-!define APP_VERSION "2.4.0"
-!define APP_VERSION_FOUR "2.4.0.0"
+!define APP_VERSION "2.5.0"
+!define APP_VERSION_FOUR "2.5.0.0"
 !define APP_PUBLISHER "GroundAtlas"
 !define APP_EXE "GroundAtlas.exe"
 !define APP_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GroundAtlasDesktop"
@@ -22,7 +22,7 @@ ShowUnInstDetails show
 VIProductVersion "${APP_VERSION_FOUR}"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "CompanyName" "${APP_PUBLISHER}"
-VIAddVersionKey /LANG=1033 "FileDescription" "${APP_NAME} ${APP_VERSION} Setup (Pure Native C++20 / OpenGL 3.3 / Per-Seat License)"
+VIAddVersionKey /LANG=1033 "FileDescription" "${APP_NAME} ${APP_VERSION} Setup (Free Non-Profit Community Edition · Pure Native C++20 / OpenGL 3.3)"
 VIAddVersionKey /LANG=1033 "FileVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) 2026 GroundAtlas"
@@ -35,9 +35,9 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) 2026 GroundAtlas"
 !define MUI_UNICON "..\assets\groundatlas.ico"
 
 !define MUI_WELCOMEPAGE_TITLE "Cài đặt ${APP_NAME} ${APP_VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Trình cài đặt này sẽ cài ${APP_NAME} ${APP_VERSION} (100% Native C++20 / OpenGL 3.3 / MapLibre Native) vào máy tính của bạn.$\r$\n$\r$\nỨng dụng chạy độc lập hoàn toàn, không cần trình duyệt hay thư viện ngoài. Hỗ trợ Free Edition (xem & nạp OSM không giới hạn) và Pro 2.x Per-Seat Lifetime.$\r$\n$\r$\nNhấn Next để tiếp tục."
+!define MUI_WELCOMEPAGE_TEXT "Trình cài đặt này sẽ cài ${APP_NAME} ${APP_VERSION} (Miễn phí 100% phi lợi nhuận · Native C++20 / OpenGL 3.3 / MapLibre Native) vào máy tính của bạn.$\r$\n$\r$\nỨng dụng chạy độc lập hoàn toàn, mở khóa miễn phí 100% mọi tính năng xuất .SKP, CAD, Blender, 4K/8K và nhập mô hình 3D không cần mã bản quyền.$\r$\n$\r$\nNhấn Next để tiếp tục."
 
-!define MUI_LICENSEPAGE_TEXT_TOP "Thông tin bản quyền thương mại & giấy phép thư viện nguồn mở (Qt 6 LGPLv3, MapLibre BSD-2, Monocypher CC0):"
+!define MUI_LICENSEPAGE_TEXT_TOP "Thông tin dự án cộng đồng phi lợi nhuận & giấy phép thư viện nguồn mở (Qt 6 LGPLv3, MapLibre BSD-2, Monocypher CC0):"
 !define MUI_FINISHPAGE_TITLE "Hoàn tất cài đặt ${APP_NAME} ${APP_VERSION}"
 !define MUI_FINISHPAGE_TEXT "${APP_NAME} ${APP_VERSION} đã được cài đặt thành công trên máy tính của bạn.$\r$\n$\r$\nBạn có thể mở ứng dụng từ biểu tượng trên Desktop hoặc Start Menu."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"

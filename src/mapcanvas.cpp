@@ -155,7 +155,7 @@ void MapCanvas::requestRasterTile(const QString &key,const QString &url,const QS
  if(!rasterNet_)rasterNet_=new QNetworkAccessManager(this);
  rasterPending_.insert(key);
  QNetworkRequest req{QUrl(url)};
- req.setRawHeader("User-Agent","GroundAtlasDesktop/2.4.0 (+https://groundatlas.groundatlas.workers.dev)");
+ req.setRawHeader("User-Agent","GroundAtlasDesktop/2.5.0 (+https://groundatlas.groundatlas.workers.dev)");
  req.setTransferTimeout(10000);
  auto *reply=rasterNet_->get(req);
  connect(reply,&QNetworkReply::finished,this,[this,reply,key,fallbackUrl]{

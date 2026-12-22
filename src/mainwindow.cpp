@@ -321,7 +321,7 @@ void MainWindow::buildUi() {
   connect(a, &QAction::triggered, this, [this, id = row[0]] { exportFile(id); });
  }
 
- auto *licenseAction = action("license", "Bản quyền & Kích hoạt (Per-Seat)…", "License & Activation (Per-Seat)…");
+ auto *licenseAction = action("license", "Miễn phí Cộng đồng & Ủng hộ dự án…", "Free Community & Support Project…");
  auto *updateAction = action("check-updates", "Kiểm tra cập nhật…", "Check for Updates…");
  auto *ossAction = action("oss-licenses", "Giấy phép nguồn mở & Dữ liệu…", "Open-Source & Data Licenses…");
  auto *sourceAction = action("source", "Nguồn & giới hạn dữ liệu", "Data sources & limitations");
@@ -333,16 +333,16 @@ void MainWindow::buildUi() {
  connect(sourceAction, &QAction::triggered, this, &MainWindow::showSource);
  connect(about, &QAction::triggered, this, [this] {
   QMessageBox::about(this, "GroundAtlas Desktop",
-   trText("GroundAtlas Native 2.4.0 · 100% C++20 / Qt 6.8 / OpenGL 3.3 / MapLibre Native\n\n"
-          "Ứng dụng cài đặt trên máy viết bằng C++ (không dùng WebView/Electron) tự tối ưu theo phần cứng tới 500 Hz.\n"
-          "• Bản quyền Per-Seat (1 Seat = 1 Máy · Lifetime 2.x · Ký số Ed25519 + Windows DPAPI + Offline 14 ngày).\n"
-          "• Tự động kiểm tra & thông báo phiên bản cập nhật mới (miễn phí trọn đời dòng 2.x).\n"
+   trText("GroundAtlas Native 2.5.0 (Phi lợi nhuận · Miễn phí 100%) · C++20 / Qt 6.8 / OpenGL 3.3 / MapLibre Native\n\n"
+          "Ứng dụng cài đặt trên máy viết bằng C++ (không dùng WebView/Electron) tự tối ưu theo phần cứng tới 500 Hz, mở miễn phí hoàn toàn cho cộng đồng Kiến trúc & Quy hoạch.\n"
+          "• Miễn phí 100% toàn bộ tính năng — không khóa tính năng, không cần mã kích hoạt.\n"
+          "• Tự động kiểm tra & thông báo phiên bản cập nhật mới ngay trong ứng dụng.\n"
           "• Xuất trực tiếp SketchUp .SKP gốc (5 Scene, parapet, thư viện 29 cây 2D pastel, xe hơi & người) + AutoCAD DXF 21 lớp + Blender .BLEND 5 Collection + GLB PBR + OBJ/MTL + STL in 3D 200 mm + SVG 13 lớp Illustrator/Figma + Laser Cut.\n"
           "• Nhập mô hình 3D trực tiếp từ SketchUp (.skp, .dae, .obj, .glb, .stl tới 1,5 triệu tam giác), đổ bóng 4096px, mặt cắt địa hình A–A', Concept Massing FAR/BCR, và xuất Bộ hồ sơ 8 tệp 1-Click.\n\n"
           "Xem chi tiết bản quyền thư viện nguồn mở (Qt 6.8 LGPLv3, MapLibre BSD, Monocypher, OSM ODbL) tại mục Thông tin → Giấy phép nguồn mở.",
-          "GroundAtlas Native 2.4.0 · 100% C++20 / Qt 6.8 / OpenGL 3.3 / MapLibre Native\n\n"
-          "Pure compiled C++ workstation (0% WebView/Electron) with hardware auto-profiling up to 500 Hz.\n"
-          "• Commercial Per-Seat Licensing (1 Seat = 1 Machine · Lifetime 2.x · Ed25519 + Windows DPAPI + 14-day offline lease).\n"
+          "GroundAtlas Native 2.5.0 (100% Free Non-Profit Community Edition) · C++20 / Qt 6.8 / OpenGL 3.3 / MapLibre Native\n\n"
+          "Pure compiled C++ workstation (0% WebView/Electron) with hardware auto-profiling up to 500 Hz, completely free for the architecture community.\n"
+          "• 100% Free & Unlocked — all exports, 3D import, massing and analysis included with no license key required.\n"
           "• Studio-Pro Direct Exports: Native binary .SKP (5 Scenes, parapets, 29 pastel trees, cars & people), 21-layer AutoCAD .DXF, 5-Collection Blender .BLEND, PBR .GLB, .OBJ+.MTL, 200 mm watertight .STL, 13-layer Illustrator/Figma .SVG & Laser Cut.\n"
           "• Direct SketchUp .skp / .dae / .obj / .glb / .stl import (up to 1.5M triangles), 4096px PCF shadows, live Section A–A', Concept Massing FAR/BCR & 1-Click 8-File Presentation Kit."));
  });
@@ -495,8 +495,8 @@ void MainWindow::buildUi() {
  connect(updatePillBtn_, &QPushButton::clicked, this, [this] { showUpdateDialog(true); });
  hdr->addWidget(updatePillBtn_);
 
- // License / Pro status pill
- licensePillBtn_ = new QPushButton(trText("Bản quyền", "License"), v2Header);
+ // Community Support pill (100% Free Non-Profit)
+ licensePillBtn_ = new QPushButton(trText("Ủng hộ dự án", "Support Project"), v2Header);
  licensePillBtn_->setObjectName("license-pill");
  connect(licensePillBtn_, &QPushButton::clicked, this, [this] { showLicenseDialog(); });
  hdr->addWidget(licensePillBtn_);
@@ -3327,7 +3327,7 @@ void MainWindow::markModified() {
 }
 
 void MainWindow::syncTitle() {
- setWindowTitle((modified_ ? "● " : "") + project_.site.name + " — GroundAtlas Native 2.4.0");
+ setWindowTitle((modified_ ? "● " : "") + project_.site.name + " — GroundAtlas Native 2.5.0");
 }
 
 bool MainWindow::maybeSave() {
@@ -3966,12 +3966,6 @@ void MainWindow::showStyleGallery() {
 }
 
 void MainWindow::showExportStudio() {
- const bool canOpen = license_ && (license_->isPro() || license_->exportCreditsRemaining() > 0);
- if (!canOpen) {
-  showLicenseDialog(trText("Xưởng Xuất File Pro (CAD / 3D / 4K / Bộ 8 tệp)",
-                           "Pro Export Studio (CAD / 3D / 4K / 8-File Kit)"));
-  if (!license_ || (!license_->isPro() && license_->exportCreditsRemaining() <= 0)) return;
- }
  ExportStudioDialog dlg(project_.site.name, english_, [this](const QString &kind) { exportFile(kind); }, this);
  dlg.exec();
 }
@@ -3987,7 +3981,7 @@ void MainWindow::showUpdateDialog(bool userInitiated) {
  if (!license_) return;
  if (userInitiated) license_->bootstrap();
  const auto &off = license_->offer();
- const QString curVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.4.0") : QCoreApplication::applicationVersion();
+ const QString curVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.5.0") : QCoreApplication::applicationVersion();
  const bool hasUpdate = off.isUpdateAvailable(curVer);
 
  if (!hasUpdate) {
@@ -3995,10 +3989,10 @@ void MainWindow::showUpdateDialog(bool userInitiated) {
   QMessageBox::information(
    this,
    trText("Kiểm tra cập nhật GroundAtlas Desktop", "Check for Updates"),
-   trText("Bạn đang sử dụng phiên bản mới nhất: GroundAtlas Desktop %1.\n\n"
-          "Mỗi khi có bản cập nhật mới dòng 2.x, ứng dụng sẽ tự động hiện thanh thông báo trên cửa sổ để bạn tải về miễn phí (giữ nguyên bản quyền Pro trên máy).",
-          "You are already on the latest version: GroundAtlas Desktop %1.\n\n"
-          "Whenever a newer 2.x update is released, GroundAtlas automatically shows an in-app update banner (free for all Lifetime 2.x seats).").arg(curVer));
+   trText("Bạn đang sử dụng phiên bản mới nhất: GroundAtlas Desktop %1 (Miễn phí 100% cho cộng đồng).\n\n"
+          "Mỗi khi có bản cập nhật mới, ứng dụng sẽ tự động hiện thanh thông báo trên cửa sổ để bạn tải về miễn phí.",
+          "You are already on the latest version: GroundAtlas Desktop %1 (100% Free Community Edition).\n\n"
+          "Whenever a newer update is released, GroundAtlas automatically shows an in-app update banner so you can download it for free.").arg(curVer));
   return;
  }
 
@@ -4014,8 +4008,8 @@ void MainWindow::showUpdateDialog(bool userInitiated) {
  box.setText(trText("Đã có phiên bản mới GroundAtlas Desktop %1 (máy bạn đang dùng bản %2).",
                     "A new version GroundAtlas Desktop %1 is available (current: %2).").arg(off.latestVersion, curVer));
  box.setInformativeText(
-  trText("Điểm mới:\n• %1\n\nMiễn phí hoàn toàn cho bản quyền dòng 2.x. Khi chạy bộ cài bản mới, bản quyền Pro đã kích hoạt trên máy này sẽ được giữ nguyên (không tốn thêm Seat).",
-         "What's new:\n• %1\n\nFree for all Lifetime 2.x licenses. Installing over your current version preserves your activated Pro seat on this PC.").arg(notes));
+  trText("Điểm mới:\n• %1\n\nGroundAtlas là phần mềm phi lợi nhuận miễn phí 100% cho cộng đồng Kiến trúc & Quy hoạch. Cài đè trực tiếp không mất dữ liệu dự án.",
+         "What's new:\n• %1\n\nGroundAtlas is 100% free & non-profit for the architecture community. Installing over your current version keeps all local projects intact.").arg(notes));
  auto *dlBtn = box.addButton(trText("Tải bản cập nhật ngay ↗", "Download Update ↗"), QMessageBox::AcceptRole);
  box.addButton(trText("Để sau", "Later"), QMessageBox::RejectRole);
  box.exec();
@@ -4030,51 +4024,35 @@ void MainWindow::showOpenSourceLicenses() {
 }
 
 bool MainWindow::requireProFeature(const QString &viName, const QString &enName) {
- if (license_ && license_->isPro()) return true;
- showLicenseDialog(trText(viName.toUtf8().constData(), enName.toUtf8().constData()));
- return license_ && license_->isPro();
+ Q_UNUSED(viName);
+ Q_UNUSED(enName);
+ return true; // 100% Free Non-Profit Community Edition (v2.5.0+)
 }
 
 bool MainWindow::requireProExportFeature(const QString &viName, const QString &enName, const QString &kind) {
- if (license_ && license_->isPro()) return true;
- if (license_ && license_->exportCreditsRemaining() > 0) {
-  QString msg;
-  if (license_->consumeExportCreditBlocking(kind, &msg)) {
-   if (statusBar()) statusBar()->showMessage(msg, 6000);
-   syncLicenseUi();
-   return true;
-  }
- }
- showLicenseDialog(trText(viName.toUtf8().constData(), enName.toUtf8().constData()));
- if (license_ && license_->isPro()) return true;
- if (license_ && license_->exportCreditsRemaining() > 0) {
-  QString msg;
-  if (license_->consumeExportCreditBlocking(kind, &msg)) {
-   if (statusBar()) statusBar()->showMessage(msg, 6000);
-   syncLicenseUi();
-   return true;
-  }
- }
- return false;
+ Q_UNUSED(viName);
+ Q_UNUSED(enName);
+ Q_UNUSED(kind);
+ return true; // 100% Free Non-Profit Community Edition (v2.5.0+)
 }
 
 void MainWindow::syncLicenseUi() {
  if (!licensePillBtn_ || !license_) return;
  const auto &off = license_->offer();
- const QString curVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.4.0") : QCoreApplication::applicationVersion();
+ const QString curVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.5.0") : QCoreApplication::applicationVersion();
  const bool hasUpdate = off.isUpdateAvailable(curVer);
  if (updatePillBtn_) {
   updatePillBtn_->setVisible(hasUpdate);
   if (hasUpdate) {
    updatePillBtn_->setText(QString::fromUtf8("↑ v%1").arg(off.latestVersion));
-   updatePillBtn_->setToolTip(trText("Có bản cập nhật mới %1 (miễn phí dòng 2.x) · Bấm để xem & tải về",
-                                     "Update %1 available (free for 2.x) · Click to view & download").arg(off.latestVersion));
+   updatePillBtn_->setToolTip(trText("Có bản cập nhật mới %1 (miễn phí 100%) · Bấm để xem & tải về",
+                                     "Update %1 available (100% free) · Click to view & download").arg(off.latestVersion));
   }
  }
  if (updateBanner_ && updateBannerLbl_) {
   if (hasUpdate && !updateBannerDismissed_) {
    const QString shortNote = off.updateNotes.trimmed().isEmpty()
-    ? trText("Miễn phí cho bản quyền 2.x · cài đè giữ nguyên Seat trên máy", "Free for Lifetime 2.x · preserves your activated seat")
+    ? trText("Miễn phí 100% cho cộng đồng Kiến trúc", "100% free for the architecture community")
     : off.updateNotes.trimmed().left(110);
    updateBannerLbl_->setText(trText("↑ Có bản cập nhật mới GroundAtlas Desktop v%1 — %2",
                                     "↑ GroundAtlas Desktop v%1 is available — %2").arg(off.latestVersion, shortNote));
@@ -4084,35 +4062,13 @@ void MainWindow::syncLicenseUi() {
   }
  }
 
- const auto &inf = license_->info();
- if (inf.isPro()) {
-  licenseOfferTick_.stop();
-  licensePillBtn_->setText(QString::fromUtf8("● Pro 2.x"));
-  licensePillBtn_->setToolTip(trText("Đã kích hoạt trọn đời 2.x · %1/%2 Seat · Offline còn %3 ngày",
-                                     "Lifetime 2.x Active · %1/%2 Seat · %3 offline days left")
-   .arg(inf.usedSeats).arg(inf.maxSeats).arg(inf.offlineDaysRemaining()));
-  licensePillBtn_->setStyleSheet(darkTheme_
-   ? "QPushButton{background:#222222;color:#d6d6d6;border:1px solid #363636;border-radius:13px;min-height:18px;padding:4px 11px;font-weight:500;font-size:11px;} QPushButton:hover{background:#2c2c2c;color:#ffffff;}"
-   : "QPushButton{background:#f4f4f4;color:#222222;border:1px solid #e0e0e0;border-radius:13px;min-height:18px;padding:4px 11px;font-weight:500;font-size:11px;} QPushButton:hover{background:#eaeaea;}");
-  return;
- }
- const qint64 rem = license_->offer().welcomeRemainingSec();
- if (rem > 0) {
-  if (!licenseOfferTick_.isActive()) licenseOfferTick_.start();
-  const qint64 hh = rem / 3600, mm = (rem % 3600) / 60;
-  licensePillBtn_->setText(QString::fromUtf8("⚡ 99k · %1:%2").arg(hh, 2, 10, QChar('0')).arg(mm, 2, 10, QChar('0')));
-  licensePillBtn_->setToolTip(trText("Ưu đãi trải nghiệm lần đầu 48 giờ · Bấm để mở khóa trọn đời",
-                                     "48h First-Install Welcome Offer · Click to unlock Lifetime 2.x"));
-  licensePillBtn_->setStyleSheet("QPushButton{background:#3b63fb;color:#ffffff;border:none;border-radius:13px;min-height:18px;padding:4px 11px;font-weight:600;font-size:11px;} QPushButton:hover{background:#274dea;}");
- } else {
-  licenseOfferTick_.stop();
-  licensePillBtn_->setText(trText("Mở khóa Pro", "Unlock Pro"));
-  licensePillBtn_->setToolTip(trText("Bản Free · Bấm để kích hoạt hoặc mua Seat trọn đời 2.x",
-                                     "Free Edition · Click to activate or buy a Lifetime 2.x Seat"));
-  licensePillBtn_->setStyleSheet(darkTheme_
-   ? "QPushButton{background:#242424;color:#ebebeb;border:1px solid #444444;border-radius:13px;min-height:18px;padding:4px 11px;font-weight:600;font-size:11px;} QPushButton:hover{background:#303030;}"
-   : "QPushButton{background:#ffffff;color:#131313;border:1px solid #131313;border-radius:13px;min-height:18px;padding:4px 11px;font-weight:600;font-size:11px;} QPushButton:hover{background:#f2f2f2;}");
- }
+ licenseOfferTick_.stop();
+ licensePillBtn_->setText(trText("Ủng hộ dự án", "Support Project"));
+ licensePillBtn_->setToolTip(trText("GroundAtlas miễn phí 100% phi lợi nhuận · Bấm để xem thông tin & mời ly cà phê ủng hộ",
+                                    "GroundAtlas is 100% free & non-profit · Click for details or optional support"));
+ licensePillBtn_->setStyleSheet(darkTheme_
+  ? "QPushButton{background:#222222;color:#d6d6d6;border:1px solid #363636;border-radius:13px;min-height:18px;padding:4px 11px;font-weight:500;font-size:11px;} QPushButton:hover{background:#2c2c2c;color:#ffffff;}"
+  : "QPushButton{background:#f4f4f4;color:#222222;border:1px solid #e0e0e0;border-radius:13px;min-height:18px;padding:4px 11px;font-weight:500;font-size:11px;} QPushButton:hover{background:#eaeaea;}");
 }
 
 void MainWindow::applyHardwareProfile() {
@@ -4184,7 +4140,7 @@ void MainWindow::copySystemDiagnostics() {
 void MainWindow::sendCompatTelemetry(const QString &fallbackReason, int glError) {
  if (!ga::shouldPersistPreferences(dataDirectory_) || !license_) return;
  const bool isEvent = !fallbackReason.isEmpty() || glError != 0;
- const QString appVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.4.0") : QCoreApplication::applicationVersion();
+ const QString appVer = QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.5.0") : QCoreApplication::applicationVersion();
  if (!isEvent) {
   if (compatTelemetrySent_) return;
   QSettings s("GroundAtlas", "GroundAtlasDesktop");
@@ -4316,8 +4272,8 @@ void MainWindow::showCommandPalette() {
  entries.append({trText("Mở cửa sổ Mặt cắt địa hình", "Open Full Section Studio"), "Ctrl+K", catTool, "section mat cat studio", [this] { showSection(); }});
  entries.append({trText("Bật / Tắt Mặt cắt địa hình A–A' trên bản vẽ", "Toggle Live Section Cut A–A'"), "Cut A-A'", catTool, "live section mat cat truc tiep a-a", [this] { if (geographic_) showArchitecturalView(viewport_->camera()); viewport_->setSectionCutActive(!viewport_->isSectionCutActive()); }});
  entries.append({trText("Đổi Giao diện Sáng / Tối", "Toggle Light / Dark Theme"), "Theme", catTool, "dark light toi sang giao dien", [this] { setDarkTheme(!darkTheme_); persistPreferences(); }});
- entries.append({trText("Quản lý Bản quyền (Per-Seat) & Kích hoạt Key", "License & Per-Seat Activation"), "PRO 2.x", catTool, "license key pro seat ban quyen kich hoat", [this] { showLicenseDialog(); }});
- entries.append({trText("Kiểm tra bản cập nhật mới", "Check for Updates"), "v2.4.0", catTool, "update cap nhat phien ban moi", [this] { showUpdateDialog(true); }});
+ entries.append({trText("Miễn phí Cộng đồng & Ủng hộ dự án", "Free Community & Support Project"), "Free 100%", catTool, "support ung ho donate community free phi loi nhuan ca phe", [this] { showLicenseDialog(); }});
+ entries.append({trText("Kiểm tra bản cập nhật mới", "Check for Updates"), "v2.5.0", catTool, "update cap nhat phien ban moi", [this] { showUpdateDialog(true); }});
  entries.append({trText("Giấy phép Nguồn mở & Dữ liệu", "Open-Source & Data Licenses"), "LGPL/BSD", catTool, "oss license lgpl bsd odbl", [this] { showOpenSourceLicenses(); }});
  entries.append({trText("Cài đặt Hiệu năng, Tương thích GPU & Màn hình", "Performance, GPU Compatibility & Display Settings"), "Auto/Compat/Safe", catTool, "settings cai dat hieu nang fps hz gpu tuong thich safe mode", [this] { showSettings(); }});
  entries.append({trText("Sao chép thông tin chẩn đoán hệ thống (GPU / OpenGL)", "Copy System & GPU Diagnostics"), "Diagnostics", catTool, "diagnostics chan doan gpu opengl copy bug ho tro", [this] { copySystemDiagnostics(); }});
@@ -4997,7 +4953,7 @@ void MainWindow::dropEvent(QDropEvent *e) {
 QJsonObject MainWindow::diagnostics() const {
  const auto s = project_.stats();
  return {
-  {"application", "GroundAtlas Desktop"}, {"version", "2.4.0"}, {"native", true}, {"webview", false},
+  {"application", "GroundAtlas Desktop"}, {"version", "2.5.0"}, {"native", true}, {"webview", false},
  {"compat_mode", ga::compatModeId(compatMode_)},
  {"boot_safety", QJsonObject{
   {"effective_mode", ga::compatModeId(ga::globalBootSafety().effectiveBootMode)},

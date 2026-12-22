@@ -11,7 +11,7 @@ export function renderLandingHtml(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex,nofollow,noai,noimageai" />
 <meta name="theme-color" content="#f7f7f7" />
-<title>GroundAtlas Desktop 2.3 — Bản quyền trọn đời theo Seat</title>
+<title>GroundAtlas Desktop v2.5.0 — Miễn phí 100% phi lợi nhuận</title>
 <style>
   :root {
     --bg: #f7f7f7;
@@ -22,14 +22,11 @@ export function renderLandingHtml(): string {
     --muted: #6e6e6e;
     --line: #e6e6e6;
     --line-strong: #d4d4d4;
-    --focus: #3b63fb;
-    --pill-tint: #eef2ff;
-    --pill-border: #dce4ff;
     --ok: #007a4d;
     --ok-bg: #e7f6ee;
+    --ok-line: #bce8d1;
     --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.035);
     --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.055), 0 1px 2px rgba(0, 0, 0, 0.03);
-    --shadow-hover: 0 14px 30px rgba(0, 0, 0, 0.085);
   }
   *, *::before, *::after { box-sizing: border-box; }
   body {
@@ -37,551 +34,165 @@ export function renderLandingHtml(): string {
     font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     background: var(--bg);
     color: var(--ink);
-    line-height: 1.55;
+    line-height: 1.6;
     -webkit-font-smoothing: antialiased;
   }
   a { color: inherit; }
-  button, input { font-family: inherit; }
-  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-
-  .wrap { max-width: 1000px; margin: 0 auto; padding: 24px 20px 72px; }
-
-  /* Floating Spectrum Pill Header */
+  button { font-family: inherit; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 24px 20px 64px; }
   .nav {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    background: rgba(255, 255, 255, 0.92);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 9px 10px 9px 18px;
-    margin-bottom: 28px;
-    box-shadow: var(--shadow-sm);
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    background: rgba(255, 255, 255, 0.94); border: 1px solid var(--line);
+    border-radius: 999px; padding: 9px 10px 9px 18px; margin-bottom: 24px; box-shadow: var(--shadow-sm);
   }
-  .brand {
-    font-size: 16px;
-    font-weight: 700;
-    letter-spacing: -0.4px;
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    text-decoration: none;
-  }
+  .brand { font-size: 16px; font-weight: 700; letter-spacing: -0.4px; display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
   .brand svg { width: 26px; height: 26px; flex: none; }
-  .tag {
-    background: var(--subtle);
-    color: var(--ink-soft);
-    border: 1px solid var(--line);
-    font-size: 11px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-  }
+  .tag { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-line); font-size: 11px; padding: 3px 9px; border-radius: 999px; font-weight: 700; }
   .nav-actions { display: flex; align-items: center; gap: 8px; }
   .nav-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 15px;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--ink);
-    font-weight: 600;
-    text-decoration: none;
-    font-size: 13px;
-    transition: background .15s ease, border-color .15s ease;
+    display: inline-flex; align-items: center; gap: 6px; padding: 8px 15px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    font-weight: 600; text-decoration: none; font-size: 13px;
   }
-  .nav-link:hover { background: var(--subtle); border-color: var(--line-strong); }
-  .nav-link-dark {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: #fff;
-  }
+  .nav-link:hover { background: var(--subtle); }
+  .nav-link-dark { background: var(--ink); border-color: var(--ink); color: #fff; }
   .nav-link-dark:hover { background: #2c2c2c; border-color: #2c2c2c; }
 
-  /* Hero Card — Spectrum Rounded Surface */
   .hero {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 24px;
-    padding: 36px 36px 32px;
-    margin-bottom: 22px;
-    box-shadow: var(--shadow-md);
+    background: var(--surface); border: 1px solid var(--line); border-radius: 24px;
+    padding: 36px; margin-bottom: 22px; box-shadow: var(--shadow-md);
+  }
+  .free-pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-line);
+    border-radius: 999px; padding: 6px 14px; font-size: 12.5px; font-weight: 700; margin-bottom: 18px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  h1 { margin: 0 0 12px; font-size: clamp(28px, 4vw, 40px); font-weight: 700; line-height: 1.14; letter-spacing: -0.04em; }
+  .sub { color: var(--muted); margin: 0 0 22px; font-size: 15px; max-width: 760px; }
+  .sub strong { color: var(--ink); }
+  .sub code { background: var(--subtle); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; font-size: 13px; color: var(--ink); }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 12px 20px; border-radius: 999px; font-size: 14px; font-weight: 600;
+    text-decoration: none; cursor: pointer; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+  }
+  .btn:hover { background: var(--subtle); }
+  .btn-primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .btn-primary:hover { background: #2c2c2c; }
+  .notice {
+    padding: 14px 18px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line);
+    font-size: 13px; color: var(--ink-soft);
   }
 
-  /* Signature Spectrum Announcement Pill (single restrained accent) */
-  .batch-pill {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
-    background: var(--pill-tint);
-    border: 1px solid var(--pill-border);
-    border-radius: 999px;
-    padding: 6px 7px 6px 16px;
-    margin-bottom: 22px;
+  .support {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 24px;
+    padding: 32px; display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 28px; box-shadow: var(--shadow-md);
   }
-  .batch-info {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    font-size: 13px;
-    font-weight: 500;
-    color: #1e2952;
+  .support h2 { margin: 0 0 10px; font-size: 22px; letter-spacing: -0.025em; }
+  .support p { margin: 0 0 14px; font-size: 13.5px; color: var(--muted); }
+  .feats { margin: 0 0 16px; padding-left: 18px; font-size: 13.5px; color: var(--ink-soft); }
+  .feats li { margin-bottom: 8px; }
+  .thanks {
+    padding: 16px 18px; border-radius: 16px; background: #f3f9f5; border: 1px solid var(--ok-line);
+    font-size: 13px; color: #205239;
   }
-  .batch-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--focus);
-    flex: none;
-  }
-  .batch-badge {
-    display: inline-flex;
-    align-items: center;
-    background: var(--focus);
-    color: #ffffff;
-    font-size: 12px;
-    font-weight: 600;
-    padding: 5px 13px;
-    border-radius: 999px;
-    white-space: nowrap;
-  }
-
-  h1 {
-    margin: 0 0 12px;
-    font-size: clamp(28px, 4vw, 40px);
-    font-weight: 700;
-    line-height: 1.12;
-    letter-spacing: -0.04em;
-    color: var(--ink);
-  }
-  .sub {
-    color: var(--muted);
-    margin: 0 0 22px;
-    font-size: 15px;
-    line-height: 1.65;
-    max-width: 740px;
-  }
-  .sub code {
-    background: var(--subtle);
-    border: 1px solid var(--line);
-    padding: 1px 6px;
-    border-radius: 6px;
-    font-size: 13px;
-    color: var(--ink);
-    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  }
-  .sub strong { color: var(--ink); font-weight: 600; }
-
-  .progress-wrap { margin: 0 0 24px; }
-  .bar { height: 6px; background: #ececec; border-radius: 999px; overflow: hidden; }
-  .bar-fill { height: 100%; background: var(--ink); width: 0%; border-radius: 999px; transition: width .4s ease; }
-
-  /* Seat Package Cards — Crisp Monochrome Rounded Borders */
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
-    gap: 14px;
-    margin: 0;
-  }
-  .pkg {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    padding: 20px 18px;
-    cursor: pointer;
-    transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease, background .15s ease;
-    position: relative;
-  }
-  .pkg:hover {
-    border-color: #b8b8b8;
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-sm);
-  }
-  .pkg.active {
-    border: 2px solid var(--ink);
-    padding: 19px 17px;
-    background: #fafafa;
-    box-shadow: var(--shadow-hover);
-  }
-  .pkg-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .pkg-title { font-weight: 600; font-size: 13.5px; color: var(--ink); white-space: nowrap; }
-  .pkg-check {
-    display: none;
-    font-size: 10px;
-    font-weight: 600;
-    background: var(--ink);
-    color: #fff;
-    padding: 2px 7px;
-    border-radius: 999px;
-    white-space: nowrap;
-    flex: none;
-  }
-  .pkg.active .pkg-check { display: inline-flex; }
-  .pkg-price {
-    font-size: 27px;
-    font-weight: 700;
-    letter-spacing: -0.03em;
-    color: var(--ink);
-    margin: 10px 0 2px;
-    font-variant-numeric: tabular-nums;
-  }
-  .pkg-old { font-size: 12px; color: #8c8c8c; text-decoration: line-through; font-variant-numeric: tabular-nums; }
-  .pkg-note { font-size: 12px; color: var(--muted); margin-top: 10px; padding-top: 10px; border-top: 1px solid #efefef; }
-
-  /* Checkout Surface */
-  .checkout {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 24px;
-    padding: 32px;
-    display: grid;
-    grid-template-columns: 1.05fr 0.95fr;
-    gap: 28px;
-    box-shadow: var(--shadow-md);
-  }
-  .checkout h3 {
-    margin: 0 0 18px;
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    color: var(--ink);
-  }
-  label {
-    display: block;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--ink-soft);
-    margin-bottom: 6px;
-  }
-  input {
-    width: 100%;
-    padding: 12px 14px;
-    border: 1px solid var(--line-strong);
-    border-radius: 12px;
-    font-size: 14px;
-    margin-bottom: 16px;
-    background: var(--surface);
-    color: var(--ink);
-    transition: border-color .15s ease, box-shadow .15s ease;
-  }
-  input::placeholder { color: #9a9a9a; }
-  input:focus {
-    outline: none;
-    border-color: var(--ink);
-    box-shadow: 0 0 0 3px rgba(59, 99, 251, 0.16);
-  }
-  button.primary {
-    width: 100%;
-    background: var(--ink);
-    color: #ffffff;
-    border: 1px solid var(--ink);
-    border-radius: 999px;
-    padding: 13px 20px;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background .15s ease, transform .12s ease;
-  }
-  button.primary:hover { background: #2c2c2c; border-color: #2c2c2c; }
-  button.primary:active { transform: scale(0.99); }
-
-  .notes {
-    margin: 18px 0 0;
-    padding: 16px 18px;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    font-size: 12.5px;
-    line-height: 1.65;
-    color: var(--muted);
-  }
-  .notes strong, .notes b { color: var(--ink); font-weight: 600; }
-
+  .thanks strong { display: block; color: #0f4c2f; margin-bottom: 4px; }
   .qr-panel {
-    text-align: center;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    padding: 24px 20px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    min-height: 300px;
+    text-align: center; background: var(--bg); border: 1px solid var(--line); border-radius: 18px;
+    padding: 22px 20px; display: flex; flex-direction: column; align-items: center;
   }
-  .qr-panel img {
-    max-width: 224px;
-    border-radius: 14px;
-    border: 1px solid var(--line);
-    background: #fff;
-    padding: 8px;
-    box-shadow: var(--shadow-sm);
-  }
-  .qr-empty-icon {
-    width: 44px;
-    height: 44px;
-    border-radius: 14px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    display: grid;
-    place-items: center;
-    margin-bottom: 12px;
-    color: var(--ink);
-    font-size: 18px;
-  }
-  .key-box {
-    background: var(--ink);
-    color: #ffffff;
-    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-    font-size: 19px;
-    padding: 14px 20px;
-    border-radius: 14px;
-    letter-spacing: 1.4px;
-    margin: 12px 0;
-    user-select: all;
-  }
+  .qr-panel img { max-width: 220px; border-radius: 14px; border: 1px solid var(--line); background: #fff; padding: 8px; margin-bottom: 12px; }
+  .bank-meta { font-size: 13px; color: var(--ink-soft); margin: 0 0 12px; line-height: 1.7; }
+  .bank-meta code { background: #fff; border: 1px solid var(--line); padding: 2px 7px; border-radius: 6px; font-weight: 600; color: var(--ink); }
   .copy-btn {
-    border: 1px solid var(--line-strong);
-    background: var(--surface);
-    color: var(--ink);
-    border-radius: 999px;
-    padding: 7px 14px;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    margin-bottom: 8px;
+    border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+    border-radius: 999px; padding: 8px 16px; font-size: 12.5px; font-weight: 600; cursor: pointer;
   }
   .copy-btn:hover { background: var(--subtle); }
-  .muted { color: var(--muted); font-size: 13px; }
-  .pill-ok {
-    background: var(--ok-bg);
-    color: var(--ok);
-    border: 1px solid #bce8d1;
-    padding: 5px 12px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 600;
-  }
   .site-foot {
-    margin-top: 26px;
-    padding: 0 8px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 12px;
-    font-size: 12px;
-    color: var(--muted);
+    margin-top: 24px; padding: 0 8px; display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted);
   }
-  .site-foot a { text-decoration: none; border-bottom: 1px solid var(--line-strong); padding-bottom: 1px; }
-  .site-foot a:hover { color: var(--ink); border-color: var(--ink); }
-
+  .site-foot a { text-decoration: none; border-bottom: 1px solid var(--line-strong); }
   @media (max-width: 760px) {
-    .wrap { padding: 14px 14px 48px; }
-    .nav { border-radius: 18px; padding: 10px 12px; flex-wrap: wrap; }
-    .hero, .checkout { padding: 22px 18px; border-radius: 20px; }
-    .checkout { grid-template-columns: 1fr; }
-    .batch-pill { border-radius: 16px; padding: 10px 12px; }
+    .hero, .support { padding: 22px 18px; border-radius: 20px; }
+    .support { grid-template-columns: 1fr; }
+    .nav { border-radius: 18px; flex-wrap: wrap; }
   }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="nav">
-    <a class="brand" href="https://groundatlas.groundatlas.workers.dev/products.html">${MONO_LOGO_SVG}<span>GroundAtlas Desktop</span><span class="tag">v2.3 Native</span></a>
+    <a class="brand" href="https://groundatlas.groundatlas.workers.dev/products.html">${MONO_LOGO_SVG}<span>GroundAtlas Desktop</span><span class="tag">v2.5 Free 100%</span></a>
     <div class="nav-actions">
-      <a class="nav-link" href="https://groundatlas.groundatlas.workers.dev/">Bản Web</a>
-      <a class="nav-link nav-link-dark" id="dlLink" href="#">Tải bản Free ↗</a>
+      <a class="nav-link" href="https://groundatlas.groundatlas.workers.dev/">Bản Web (Free)</a>
+      <a class="nav-link nav-link-dark" id="dlLink" href="https://github.com/hienkhang2004-coder/GroundAtlas/raw/main/GroundAtlas-Desktop-2.5.0-Setup.exe">↓ Tải v2.5.0</a>
     </div>
   </header>
 
   <section class="hero">
-    <div class="batch-pill">
-      <span class="batch-info"><span class="batch-dot" aria-hidden="true"></span><span id="batchName">Đang tải thông tin đợt mở bán…</span></span>
-      <span class="batch-badge" id="batchSlot">—</span>
+    <div class="free-pill"><span class="dot" aria-hidden="true"></span> CHÍNH THỨC MIỄN PHÍ 100% · PHI LỢI NHUẬN CHO CỘNG ĐỒNG</div>
+    <h1>GroundAtlas Desktop v2.5.0<br>Mở khóa trọn vẹn · Không cần mã bản quyền</h1>
+    <p class="sub">Từ phiên bản <strong>v2.5.0</strong>, cả <strong>GroundAtlas Desktop</strong> (C++20 / OpenGL 3.3 / 180Hz) và <strong>GroundAtlas Web</strong> chính thức hoạt động phi lợi nhuận cho cộng đồng sinh viên &amp; kiến trúc sư. Nếu máy bạn đang dùng bản <code>2.3.x</code> hoặc <code>2.4.0</code>, chỉ cần tải bộ cài mới bên dưới và cài đè — toàn bộ tính năng xuất <code>.SKP</code>, <code>.DXF</code>, <code>.BLEND</code>, 4K/8K và nhập 3D sẽ được mở khóa ngay mà không cần mua hay nhập key.</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" id="dlPrimary" href="https://github.com/hienkhang2004-coder/GroundAtlas/raw/main/GroundAtlas-Desktop-2.5.0-Setup.exe">↓ Tải bộ cài Windows v2.5.0 (.exe · Miễn phí)</a>
+      <a class="btn" href="https://github.com/hienkhang2004-coder/GroundAtlas/raw/main/GroundAtlas-Desktop-2.5.0-Portable-Win64.zip">↓ Bản Portable không cần cài (.zip)</a>
+      <a class="btn" href="https://groundatlas.groundatlas.workers.dev/">Mở bản Web ↗</a>
     </div>
-    <h1>Thanh toán 1 lần · Dùng trọn đời bản 2.x</h1>
-    <p class="sub">Ứng dụng cài đặt C++20 / OpenGL 3.3 / 180Hz cho <strong>Windows &amp; macOS (Apple Silicon)</strong>. Nạp hiện trạng OSM trong 2 giây, phủ lớp quy hoạch, nhập trực tiếp SketchUp <code>.skp</code>, kéo mặt cắt địa hình A–A' và xuất trọn bộ hồ sơ 8 file (4K/8K PNG, CAD DXF 3D, SketchUp DAE, PDF A3, GIF). <strong>1 Seat = 1 Máy</strong>, hỗ trợ tự chuyển máy &amp; dùng offline 14 ngày.</p>
-    <div class="progress-wrap"><div class="bar"><div class="bar-fill" id="batchBar"></div></div></div>
-    <div class="grid" id="pkgGrid"></div>
+    <div class="notice">
+      <strong>Lưu ý Windows SmartScreen:</strong> Vì đây là dự án độc lập phi lợi nhuận (chưa mua chứng chỉ EV Code Signing), lần mở đầu Windows có thể hiện bảng cảnh báo xanh — chỉ cần chọn <b>More info → Run anyway</b> để cài đặt bình thường. Toàn bộ SHA-256 kiểm chứng đều công khai trên <a href="https://github.com/hienkhang2004-coder/GroundAtlas" target="_blank" rel="noopener"><b>GitHub GroundAtlas</b></a>.
+    </div>
   </section>
 
-  <section class="checkout">
+  <section class="support">
     <div>
-      <h3>Nhận mã bản quyền tự động trong 5 giây</h3>
-      <label for="email">Email nhận mã bản quyền</label>
-      <input id="email" type="email" placeholder="kts@domain.com" required />
-      <label for="name">Họ tên / Văn phòng (tùy chọn)</label>
-      <input id="name" type="text" placeholder="Nguyễn Văn A · Studio" />
-      <label for="refCode">Mã giới thiệu (giảm ngay 15% · tùy chọn)</label>
-      <div style="display:flex;gap:8px;align-items:stretch;margin-bottom:6px;">
-        <input id="refCode" type="text" placeholder="GA-888888" style="margin-bottom:0;text-transform:uppercase;font-family:ui-monospace,Consolas,monospace;letter-spacing:.04em;" />
-        <button type="button" id="applyRefBtn" style="flex:none;padding:0 16px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-weight:600;font-size:13px;cursor:pointer;">Áp mã</button>
-      </div>
-      <div id="refStatus" class="muted" style="font-size:12px;margin-bottom:14px;min-height:18px;"></div>
-      <button class="primary" id="createOrderBtn">Tạo mã VietQR thanh toán</button>
-      <div class="notes">
-        • Thanh toán chuyển khoản ngân hàng qua VietQR (không tự động gia hạn).<br>
-        • Hệ thống đối soát tự động sau 3–5 giây, hiển thị Key ngay bên phải và gửi bản sao qua email.<br>
-        • Bảo lưu bản quyền vĩnh viễn dòng 2.x, hỗ trợ tự chuyển máy (2 lần / 6 tháng).<br>
-        • <strong>Windows SmartScreen:</strong> nếu hiện cảnh báo lần mở đầu, chọn <b>More info → Run anyway</b> (hoặc chuột phải → <b>Properties → Unblock</b>).
+      <h2>Ủng hộ dự án (hoàn toàn tự nguyện)</h2>
+      <p>Bạn không bao giờ bị giới hạn tính năng hay bắt buộc đóng góp. Nếu GroundAtlas giúp đồ án của bạn tiết kiệm thời gian, bạn có thể mời tác giả một ly cà phê để duy trì máy chủ dữ liệu &amp; bản đồ.</p>
+      <ul class="feats">
+        <li><strong>SketchUp .SKP gốc chuẩn render:</strong> 5 Scene sẵn, gờ parapet, 29 mẫu cây 2D pastel, xe hơi &amp; người low-poly.</li>
+        <li><strong>AutoCAD .DXF 21 lớp &amp; Blender 5.2 .BLEND:</strong> LTYPE, vỉa hè gộp sạch, khung tên tỷ lệ, 5 Collection chuẩn.</li>
+        <li><strong>Đầy đủ định dạng 3D &amp; In 3D:</strong> PBR .GLB, .OBJ/.MTL, .DAE, .STL 200mm kín khối, .SVG 13 lớp &amp; Laser Cut.</li>
+        <li><strong>Nhập mô hình 3D trực tiếp:</strong> Kéo thả .SKP / .DAE / .OBJ / .GLB tới 1,5 triệu tam giác vào bối cảnh thật.</li>
+      </ul>
+      <div class="thanks">
+        <strong>Tri ân những người ủng hộ sớm (Early Supporters)</strong>
+        Cảm ơn chân thành các anh chị kiến trúc sư và các bạn sinh viên đã mua bản quyền ủng hộ dự án trong giai đoạn đầu. Sự đóng góp của mọi người đã giúp dự án có nguồn lực hạ tầng để mở miễn phí 100% cho cả cộng đồng.
       </div>
     </div>
-    <div class="qr-panel" id="qrPanel">
-      <div class="qr-empty-icon" aria-hidden="true">⊞</div>
-      <p class="muted" style="margin:0;max-width:260px;">Chọn gói Seat phía trên và nhập email để tạo mã VietQR thanh toán tự động.</p>
+    <div class="qr-panel">
+      <img src="https://img.vietqr.io/image/970422-0978786930-compact2.png?addInfo=UNG%20HO%20GROUNDATLAS&amp;accountName=BACH%20THAI%20KHANG" alt="VietQR Ủng hộ GroundAtlas" />
+      <p class="bank-meta">
+        <strong>MB Bank · 0978786930</strong><br>
+        Chủ TK: <strong>BẠCH THÁI KHANG</strong><br>
+        Nội dung: <code>UNG HO GROUNDATLAS</code>
+      </p>
+      <button type="button" class="copy-btn" id="copyStkBtn">Sao chép số tài khoản</button>
     </div>
   </section>
 
   <footer class="site-foot">
-    <span>© 2026 GroundAtlas · Pure Native Architecture Suite</span>
-    <span><a href="https://groundatlas.groundatlas.workers.dev/releases.html">Nhật ký bản dựng</a> · <a href="https://groundatlas.groundatlas.workers.dev/terms.html">Điều khoản</a></span>
+    <span>© 2026 GroundAtlas · Free Non-Profit Community Edition</span>
+    <span><a href="https://github.com/hienkhang2004-coder/GroundAtlas">GitHub</a> · <a href="https://groundatlas.groundatlas.workers.dev/releases.html">Nhật ký bản dựng</a></span>
   </footer>
 </div>
-
 <script>
-const fmt = n => new Intl.NumberFormat('vi-VN').format(n) + ' đ';
-const calcDisc = (orig, pct) => pct > 0 ? Math.max(1000, Math.round((orig * (100 - pct)) / 100 / 1000) * 1000) : orig;
-let selectedSeats = 1, pricingData = null, pollTimer = null, appliedRef = null;
-const urlParams = new URLSearchParams(location.search);
-const machineHash = urlParams.get('m') || '';
-const initSeats = Number(urlParams.get('seats') || 0);
-if ([1, 3, 5, 10].includes(initSeats)) selectedSeats = initSeats;
-
-function readRefCookie() {
-  const m = document.cookie.match(/(?:^|;\s*)ga_ref=([^;]+)/);
-  return m ? decodeURIComponent(m[1]) : '';
+const copyBtn = document.getElementById('copyStkBtn');
+if (copyBtn) {
+  copyBtn.onclick = () => {
+    navigator.clipboard?.writeText('0978786930');
+    copyBtn.textContent = 'Đã sao chép 0978786930 ✓';
+    setTimeout(() => { copyBtn.textContent = 'Sao chép số tài khoản'; }, 2000);
+  };
 }
-function saveRefCode(code) {
-  if (!code) return;
-  try { localStorage.setItem('ga_ref_code', code); } catch {}
-  document.cookie = 'ga_ref=' + encodeURIComponent(code) + '; Path=/; Max-Age=' + (30 * 86400) + '; SameSite=Lax';
-}
-async function verifyRefInput(raw, silent) {
-  const st = document.getElementById('refStatus');
-  const code = String(raw || '').trim().toUpperCase();
-  if (!code) { appliedRef = null; st.textContent = ''; renderPackages(); return; }
-  if (!silent) st.textContent = 'Đang kiểm tra mã…';
-  try {
-    const q = new URLSearchParams({ code });
-    if (machineHash) q.set('machine_hash', machineHash);
-    const em = (document.getElementById('email').value || '').trim();
-    if (em) q.set('email', em);
-    const res = await fetch('/v1/referral/check?' + q.toString());
-    const data = await res.json();
-    if (res.ok && data.valid) {
-      appliedRef = { code: data.code, discount_percent: data.discount_percent || 15 };
-      document.getElementById('refCode').value = data.code;
-      saveRefCode(data.code);
-      st.style.color = '#007a4d';
-      st.textContent = '✓ ' + data.message;
-    } else {
-      appliedRef = null;
-      st.style.color = '#c62828';
-      st.textContent = data.message || 'Mã giới thiệu không hợp lệ.';
-    }
-  } catch {
-    appliedRef = null;
-    if (!silent) { st.style.color = '#c62828'; st.textContent = 'Chưa kiểm tra được mã. Thử lại.'; }
+fetch('/v1/pricing').then(r => r.ok ? r.json() : null).then(d => {
+  if (d && d.download_url) {
+    document.getElementById('dlLink').href = d.download_url;
+    document.getElementById('dlPrimary').href = d.download_url;
   }
-  renderPackages();
-}
-
-function renderPackages() {
-  if (!pricingData) return;
-  const grid = document.getElementById('pkgGrid');
-  grid.innerHTML = '';
-  const discPct = appliedRef ? appliedRef.discount_percent : 0;
-  for (const p of pricingData.packages) {
-    const el = document.createElement('div');
-    el.className = 'pkg' + (p.seats === selectedSeats ? ' active' : '');
-    const finalPrice = calcDisc(p.price_vnd, discPct);
-    const strikePrice = discPct > 0 ? p.price_vnd : p.list_price_vnd;
-    const perSeat = Math.round(finalPrice / p.seats);
-    el.innerHTML = '<div class="pkg-head"><span class="pkg-title">' + p.label + '</span><span class="pkg-check">✓ Chọn</span></div>'
-      + '<div class="pkg-price">' + fmt(finalPrice) + '</div>'
-      + (strikePrice > finalPrice ? '<div class="pkg-old">' + fmt(strikePrice) + (discPct > 0 ? ' · -' + discPct + '%' : '') + '</div>' : '<div class="pkg-old" style="visibility:hidden">0</div>')
-      + '<div class="pkg-note">~' + fmt(perSeat) + '/máy · Trọn đời 2.x</div>';
-    el.onclick = () => { selectedSeats = p.seats; renderPackages(); };
-    grid.appendChild(el);
-  }
-}
-
-async function loadPricing() {
-  const res = await fetch('/v1/pricing' + (machineHash ? ('?machine_hash=' + encodeURIComponent(machineHash)) : ''));
-  pricingData = await res.json();
-  if (pricingData.download_url) document.getElementById('dlLink').href = pricingData.download_url;
-  document.getElementById('batchName').textContent = pricingData.batch_name + (pricingData.welcome_offer_active ? ' · Ưu đãi 48h đang bật' : '');
-  if (pricingData.seat_quota > 0) {
-    document.getElementById('batchSlot').textContent = 'Còn ' + pricingData.remaining_in_batch + '/' + pricingData.seat_quota + ' suất';
-    const pct = Math.min(100, Math.max(4, Math.round((pricingData.sold_in_batch / pricingData.seat_quota) * 100)));
-    document.getElementById('batchBar').style.width = pct + '%';
-  } else {
-    document.getElementById('batchSlot').textContent = 'Đã cấp ' + pricingData.total_seats_sold + ' seats';
-    document.getElementById('batchBar').style.width = '100%';
-  }
-  renderPackages();
-}
-
-document.getElementById('applyRefBtn').onclick = () => verifyRefInput(document.getElementById('refCode').value, false);
-document.getElementById('refCode').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); verifyRefInput(e.target.value, false); } });
-const initialRef = (urlParams.get('ref') || urlParams.get('code') || readRefCookie() || (() => { try { return localStorage.getItem('ga_ref_code') || ''; } catch { return ''; } })()).trim();
-if (initialRef) {
-  document.getElementById('refCode').value = initialRef.toUpperCase();
-  saveRefCode(initialRef.toUpperCase());
-}
-
-document.getElementById('createOrderBtn').onclick = async () => {
-  const email = document.getElementById('email').value.trim();
-  const name = document.getElementById('name').value.trim();
-  const typedRef = document.getElementById('refCode').value.trim().toUpperCase();
-  if (!email) { alert('Vui lòng nhập email!'); return; }
-  const panel = document.getElementById('qrPanel');
-  panel.innerHTML = '<p class="muted">Đang tạo mã VietQR…</p>';
-  const res = await fetch('/v1/orders', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, name, seats: selectedSeats, machine_hash: machineHash, referral_code: typedRef || (appliedRef ? appliedRef.code : '') })
-  });
-  const data = await res.json();
-  if (!res.ok) { panel.innerHTML = '<p style="color:#c62828;font-weight:600;">' + (data.message || data.error) + '</p>'; return; }
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const discLine = data.discount_vnd > 0
-    ? '<p class="muted" style="margin:0 0 6px;color:#007a4d;font-weight:600;">Mã ' + esc(data.referral_code) + ' · Đã giảm ' + esc(fmt(data.discount_vnd)) + ' (-' + Number(data.discount_percent) + '%)</p>'
-    : '';
-  panel.innerHTML = '<img src="' + esc(data.qr_url) + '" alt="VietQR" />'
-    + '<p style="margin:12px 0 4px;font-weight:700;font-size:15px;">' + esc(fmt(data.amount_vnd)) + '</p>'
-    + discLine
-    + '<p class="muted" style="margin:0 0 8px;">Nội dung: <code style="background:#fff;border:1px solid #e6e6e6;padding:2px 7px;border-radius:6px;color:#131313;">' + esc(data.transfer_content) + '</code></p>'
-    + '<p class="muted" id="pollMsg" style="margin:0;">Đang chờ chuyển khoản (tự kiểm tra mỗi 3 giây)…</p>';
-  if (pollTimer) clearInterval(pollTimer);
-  const pollTok = data.poll_token || '';
-  pollTimer = setInterval(async () => {
-    const r = await fetch('/v1/orders/' + encodeURIComponent(data.order_code) + '?t=' + encodeURIComponent(pollTok));
-    if (!r.ok) return;
-    const st = await r.json();
-    if (st.status === 'paid' && st.license_key) {
-      clearInterval(pollTimer);
-      const safeKey = esc(st.license_key);
-      panel.innerHTML = '<span class="pill-ok">✓ Thanh toán thành công</span>'
-        + '<p style="margin:12px 0 4px;font-weight:600;">Mã bản quyền của bạn (' + Number(st.seats) + ' Seat):</p>'
-        + '<div class="key-box" id="issuedKeyBox">' + safeKey + '</div>'
-        + '<button type="button" class="copy-btn" id="copyKeyBtn">Sao chép mã</button>'
-        + '<p class="muted" style="margin:4px 0 0;">Dán mã này vào mục <b>Bản quyền</b> trong GroundAtlas Desktop.</p>';
-      const btn = document.getElementById('copyKeyBtn');
-      if (btn) btn.onclick = () => { navigator.clipboard?.writeText(st.license_key); btn.textContent = 'Đã sao chép ✓'; };
-      loadPricing();
-    }
-  }, 3000);
-};
-loadPricing().then(() => { if (initialRef) verifyRefInput(initialRef, true); });
+}).catch(() => {});
 </script>
 </body>
 </html>`;

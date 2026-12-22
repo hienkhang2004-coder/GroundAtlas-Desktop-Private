@@ -3577,7 +3577,7 @@ bool Viewport::exportVector(const QString &file,bool pdf){
  }
  QSaveFile output(file);if(!output.open(QIODevice::WriteOnly))return false;bool painted=false;
  const auto sheet=[&](QPainter &p,const QRectF &page){p.fillRect(page,Qt::white);p.setPen(QColor("#333d36"));p.setFont(QFont("Segoe UI",18,QFont::DemiBold));p.drawText(page.adjusted(38,25,-38,-25),Qt::AlignTop|Qt::AlignLeft,project_->site.name);p.setFont(QFont("Segoe UI",9));p.drawText(38,76,english_?"GROUNDATLAS DESKTOP / 2D SITE DRAWING":"GROUNDATLAS DESKTOP / BẢN VẼ KHU ĐẤT 2D");drawPlan(p,page.adjusted(38,100,-38,-100));p.setPen(QColor("#777e74"));p.setFont(QFont("Segoe UI",8));p.drawText(page.adjusted(38,page.height()-79,-38,-20),Qt::AlignTop|Qt::TextWordWrap,project_->source["attribution"].toString()+"\n"+(english_?"Saved data. AI heights are estimates; this drawing is not a legal or topographic survey.":"Dữ liệu đã lưu. Chiều cao AI là ước tính; bản vẽ không thay hồ sơ pháp lý hoặc khảo sát địa hình."));};
- QPdfWriter writer(&output);writer.setPageSize(QPageSize(QPageSize::A3));writer.setResolution(100);writer.setTitle(project_->site.name);writer.setCreator("GroundAtlas Desktop 2.4.0 · C++/Qt");QPainter p(&writer);painted=p.isActive();if(painted)sheet(p,{0,0,double(writer.width()),double(writer.height())});p.end();
+ QPdfWriter writer(&output);writer.setPageSize(QPageSize(QPageSize::A3));writer.setResolution(100);writer.setTitle(project_->site.name);writer.setCreator("GroundAtlas Desktop 2.5.0 · C++/Qt");QPainter p(&writer);painted=p.isActive();if(painted)sheet(p,{0,0,double(writer.width()),double(writer.height())});p.end();
  return painted&&output.commit();
 }
 bool Viewport::exportHighResPng(const QString &file,int targetWidth,int targetHeight,bool transparentBg){

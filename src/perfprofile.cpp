@@ -154,7 +154,7 @@ QString HardwareInfo::diagnosticReport(const QJsonObject &diag, GraphicsCompatMo
  QStringList lines;
  lines << QStringLiteral("=== GroundAtlas Desktop Diagnostics ===");
  lines << QStringLiteral("App: v%1 (Qt %2) | OS: %3")
-              .arg(QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.4.0") : QCoreApplication::applicationVersion(),
+              .arg(QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("2.5.0") : QCoreApplication::applicationVersion(),
                    QString::fromLatin1(qVersion()),
                    QSysInfo::prettyProductName());
  lines << QStringLiteral("GPU: %1").arg(gpuRenderer.isEmpty() ? QStringLiteral("Unknown") : gpuRenderer);
@@ -185,7 +185,7 @@ QString HardwareInfo::diagnosticReport(const QJsonObject &diag, GraphicsCompatMo
   lines << QStringLiteral("GraphicsError: %1").arg(diag["graphics_error"].toString());
  }
  if (!english) {
-  lines << QStringLiteral("(Không chứa dữ liệu cá nhân hay License Key — dùng để hỗ trợ kỹ thuật GroundAtlas)");
+  lines << QStringLiteral("(Không chứa dữ liệu cá nhân — dùng để hỗ trợ kỹ thuật GroundAtlas)");
  }
  return lines.join('\n');
 }
